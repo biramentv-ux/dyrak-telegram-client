@@ -1,0 +1,59 @@
+// plugins/plugin.hpp — plugin contract + capability set.
+//
+// A plugin declares an id, name, version, author, a capability set, and a
+// handler table (text transforms, inspectors, etc.). No Telegram send ability,
+// no arbitrary FFI (SDK-001).
+#pragma once
+
+#include <cstdint>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace tc {
+
+// Capability names (strict, kebab-case). See SDK-001.
+enum Capability {
+    Cap_None = 0,
+    Cap_TextTransform = 1 << 0,
+    Cap_Inspector = 1 << 1,
+    Cap_Send = 1 << 2,            // ALWAYS off by default
+    Cap_Background = 1 << 3,       // ALWAYS off by default
+    Cap_NativeFfi = 1 << 4,        // ALWAYS off by default
+    Cap_All = Cap_TextTransform | Cap_Inspector
+};
+
+// The plugin manifest (data-only templates, schema v1).
+struct PluginManifest {
+    std::string id;                  // kebab-case 3..64
+    std::string name;                // printable <=128
+    std::string version;             // semver
+    std::string author;
+    uint64_t manifest_sha256 = 0;
+    int64_t min_client_version = 0;  // semver-as-int
+    std::set<Capability> capabilities;
+    uint64_t max_size_bytes = 0;
+};
+
+// A registered plugin instance.
+class Plugin {
+public:
+    explicit Plugin(PluginManifest manifest) : manifest_(manifest) {}
+
+    const PluginManifest& manifest() const { return manifest_; }
+    std::string id() const { return manifest_.id; }
+
+    // Text transform (the only allowed "write" op).
+    // Returns modified text, or empty string if transform skipped.
+    virtual std::string transform_text(const std::string& text) = 0;
+
+    // Inspector entrypoint (read-only metadata).
+    virtual std::string inspect() const = 0;
+
+    virtual ~Plugin() = default;
+
+protected:
+    PluginManifest manifest_;
+};
+
+}  // namespace tc

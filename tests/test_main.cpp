@@ -1,0 +1,144 @@
+// tests/test_main.cpp — self-contained unit tests (no external framework).
+//
+// Coverage gate for the shared core. Every public header in src/core must have
+// at least one test here (ADR-0002 security stance).
+#include "../src/core/crypto/crypto.hpp"
+#include "../src/core/cache/cache.hpp"
+#include "../src/core/sync/sync_policy.hpp"
+#include "../src/core/plugins/plugin_registry.hpp"
+#include "../src/core/transport/transport.hpp"
+
+#include <cassert>
+#include <cstdio>
+#include <string>
+
+static int g_failures = 0;
+static int g_checks = 0;
+
+#define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_failures; \
+    std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+
+// ---- crypto ----
+static void test_crypto() {
+    CHECK(tc::validate_passphrase("short") == false);
+    CHECK(tc::validate_passphrase(std::string(12, 'a')) == true);
+
+    std::vector<uint8_t> salt = tc::random_salt(tc::Argon2Params::salt_bytes);
+    auto key = tc::argon2id(std::string(24, 'p'), salt, tc::Argon2Params{});
+    CHECK(key.size() == tc::Argon2Params::hash_bytes);
+    CHECK(tc::verify_passphrase(std::string(24, 'p'), salt, key) == true);
+    CHECK(tc::verify_passphrase(std::string(24, 'q'), salt, key) == false);
+
+    std::string plaintext = "secret local db blob";
+    std::vector<uint8_t> blob;
+    CHECK(tc::encrypt_blob(std::string(24, 'p'), std::vector<uint8_t>(plaintext.begin(), plaintext.end()), blob));
+    CHECK(tc::decrypt_blob(std::string(24, 'p'), blob, plaintext) == true);
+    CHECK(tc::decrypt_blob(std::string(24, 'wrong'), blob, plaintext) == false);  // wrong passphrase
+}
+
+// ---- cache ----
+static void test_cache() {
+    tc::Cache cache;
+    tc::LocalMessage in{.chat_id=1, .body="hi", .timestamp_ms=100, .server_message_id=42};
+    tc::LocalMessage put = cache.put(in);
+    CHECK(put.status == "pending");
+
+    std::vector<tc::LocalMessage> msgs = cache.get(1);
+    CHECK(msgs.size() == 1);
+
+    tc::LocalMessage incoming{.id=put.id, .chat_id=1, .body="hi", .timestamp_ms=100, .server_message_id=42};
+    CHECK(cache.apply_incoming(incoming) == false);  // same id, no server advance
+
+    tc::LocalMessage incoming2{.id=put.id, .chat_id=1, .body="hi", .timestamp_ms=100, .server_message_id=43};
+    CHECK(cache.apply_incoming(incoming2) == true);   // server advanced -> reconcile
+    CHECK(cache.get(1).back().body == "hi");
+    CHECK(cache.remove(put.id, 1) == true);
+    CHECK(cache.get(1).empty());
+}
+
+// ---- sync policy ----
+static void test_sync() {
+    // incoming server update for a pending local message -> pending
+    auto d = tc::decide_sync(tc::ConflictResolution::LastWriteWins, 5, -1, true);
+    CHECK(d.kind == tc::SyncDecision::Pending);
+
+    // last-write-wins: incoming >= local -> apply
+    d = tc::decide_sync(tc::ConflictResolution::LastWriteWins, 10, 5, false);
+    CHECK(d.kind == tc::SyncDecision::Apply);
+
+    // last-write-wins: incoming < local -> reject
+    d = tc::decide_sync(tc::ConflictResolution::LastWriteWins, 3, 5, false);
+    CHECK(d.kind == tc::SyncDecision::Reject);
+
+    // keep-local: always reject when local exists
+    d = tc::decide_sync(tc::ConflictResolution::KeepLocal, 10, 5, false);
+    CHECK(d.kind == tc::SyncDecision::Reject);
+}
+
+// ---- plugin registry (security-critical) ----
+static void test_plugin_registry() {
+    tc::PluginRegistry reg;
+
+    tc::PluginManifest safe{
+        .id = "my-inspector", .name = "Inspector", .version = "0.1.0", .author = "dev",
+        .capabilities = {tc::Cap_Inspector}, .max_size_bytes = 1024};
+    auto p = reg.register_plugin(safe, "sig");
+    CHECK(p != nullptr);
+
+    // Dangerous cap at registration -> rejected
+    tc::PluginManifest bad{.id="evil", .name="Evil", .version="0.1.0", .author="x",
+        .capabilities={tc::Cap_Send}, .max_size_bytes=1024};
+    bool threw = false;
+    try { reg.register_plugin(bad, "sig"); } catch (...) { threw = true; }
+    CHECK(threw);
+
+    // Oversized manifest -> rejected
+    tc::PluginManifest big{.id="big", .name="Big", .version="0.1.0", .author="x",
+        .capabilities={}, .max_size_bytes = 600 * 1024};
+    threw = false;
+    try { reg.register_plugin(big, "sig"); } catch (...) { threw = true; }
+    CHECK(threw);
+
+    // Install safe plugin into profile:1 (grants Cap_Inspector) -> active
+    CHECK(reg.install_for_profile("profile:1", "my-inspector", {tc::Cap_Inspector}) != nullptr);
+    CHECK(reg.is_active("my-inspector", "profile:1"));
+
+    // isolation: same plugin is NOT active in profile:2
+    CHECK(!reg.is_active("my-inspector", "profile:2"));
+
+    // A profile that grants Cap_Send can install a benign (text) plugin
+    tc::PluginManifest benign{.id="formatter", .name="Formatter", .version="0.1.0", .author="x",
+        .capabilities={tc::Cap_TextTransform}, .max_size_bytes=1024};
+    CHECK(reg.register_plugin(benign, "sig") != nullptr);
+    CHECK(reg.install_for_profile("profile:1", "formatter", {tc::Cap_Send, tc::Cap_TextTransform}) != nullptr);
+
+    // Quarantine: inert, never executed
+    auto q = reg.quarantine("unknown-x", 12345, 2048);
+    CHECK(q.execution_permitted == false);
+    CHECK(q.status == "inspection_only");
+
+    // Revocation
+    reg.revoke("my-inspector");
+}
+
+// ---- transport factory ----
+static void test_transport_factory() {
+    auto td = tc::TransportFactory(tc::TransportKind::TdLib).create();
+    CHECK(td != nullptr);
+    CHECK(td->is_connected(nullptr) == true);
+
+    auto raw = tc::TransportFactory(tc::TransportKind::RawMtProto).create();
+    CHECK(raw != nullptr);
+    CHECK(raw->diagnostics(nullptr).find("raw_mtproto") != std::string::npos);
+}
+
+int main() {
+    test_crypto();
+    test_cache();
+    test_sync();
+    test_plugin_registry();
+    test_transport_factory();
+
+    std::printf("\n%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

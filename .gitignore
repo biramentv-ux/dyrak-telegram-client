@@ -1,0 +1,21 @@
+# build
+build/
+cmake-build-*/
+out/
+
+# native binaries
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+
+# editor
+.vscode/
+.idea/
+*.swp
+
+# secrets (NEVER commit)
+*.tdpass
+*/.env
