@@ -19,3 +19,8 @@ out/
 # secrets (NEVER commit)
 *.tdpass
 */.env
+
+# rust verification build artifacts
+verify/logic
+verify/logic.pdb
+verify/*.o
