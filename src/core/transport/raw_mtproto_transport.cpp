@@ -33,7 +33,7 @@ TransportResult RawMtProtoTransport::send_message(TdHandle account,
                                                   const std::string& body) {
     (void)account; (void)chat_id; (void)body;
     TransportResult r;
-    r.ok = true;
+    r.error = "Raw transport disabled; use official TDLib";
     return r;
 }
 
@@ -52,7 +52,7 @@ std::vector<Contact> RawMtProtoTransport::get_contacts(TdHandle account,
 
 bool RawMtProtoTransport::is_connected(TdHandle account) {
     (void)account;
-    return true;
+    return false;
 }
 
 std::string RawMtProtoTransport::diagnostics(TdHandle account) const {

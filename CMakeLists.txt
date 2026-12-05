@@ -1,36 +1,29 @@
-# Top-level CMake — shared core (C++17) + native apps.
 cmake_minimum_required(VERSION 3.16)
 project(telegram_client_core LANGUAGES C CXX)
-
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-
-if(NOT CMAKE_BUILD_TYPE)
-  set(CMAKE_BUILD_TYPE Release)
-endif()
-
-add_compile_options(-Wall -Wextra -Wpedantic)
-
-# --- Shared core library ------------------------------------------------------
+find_package(OpenSSL 3.2 REQUIRED COMPONENTS Crypto)
 add_library(tc_core STATIC
-  core.cpp
-  transport/td_transport.cpp
-  transport/raw_mtproto_transport.cpp
-  account/account.cpp
-  crypto/crypto.cpp
-  cache/cache.cpp
-  sync/sync_policy.cpp
-  plugins/plugin_registry.cpp
-)
+  src/core/core.cpp
+  src/core/transport/transport_factory.cpp
+  src/core/transport/td_transport.cpp
+  src/core/transport/raw_mtproto_transport.cpp
+  src/core/account/account.cpp
+  src/core/crypto/crypto.cpp
+  src/core/cache/cache.cpp
+  src/core/sync/sync_policy.cpp
+  src/core/plugins/plugin_registry.cpp)
 target_include_directories(tc_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 target_link_libraries(tc_core PUBLIC OpenSSL::Crypto)
-# TDLib C bindings are optional (link only if TransportKind::TdLib is used).
-find_package(TDLib QUIET)
-if(TDLib_FOUND)
-  target_link_libraries(tc_core PUBLIC td_c)
-endif()
-
-# --- Unit tests ---------------------------------------------------------------
 enable_testing()
 add_subdirectory(tests)
+
+find_package(nlohmann_json CONFIG REQUIRED)
+find_path(PHASE0_TDLIB_INCLUDE_DIR NAMES td/telegram/td_json_client.h REQUIRED)
+find_library(PHASE0_TDLIB_JSON_LIBRARY NAMES tdjson REQUIRED)
+add_executable(tc_phase0 src/phase0/main.cpp)
+target_include_directories(tc_phase0 PRIVATE ${PHASE0_TDLIB_INCLUDE_DIR})
+target_link_libraries(tc_phase0 PRIVATE tc_core nlohmann_json::nlohmann_json ${PHASE0_TDLIB_JSON_LIBRARY})
+add_test(NAME tc_real_tdlib_probe COMMAND tc_phase0 --probe)
+set_tests_properties(tc_real_tdlib_probe PROPERTIES TIMEOUT 20)

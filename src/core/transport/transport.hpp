@@ -95,15 +95,7 @@ public:
 
     TransportKind kind() const { return kind_; }
 
-    std::unique_ptr<Transport> create() const {
-        switch (kind_) {
-            case TransportKind::TdLib:
-                return std::make_unique<TdTransport>();
-            case TransportKind::RawMtProto:
-                return std::make_unique<RawMtProtoTransport>();
-        }
-        return std::make_unique<TdTransport>();
-    }
+    std::unique_ptr<Transport> create() const;
 
 private:
     TransportKind kind_;

@@ -1,11 +1,3 @@
-// transport/td_transport.hpp — TDLib official C bindings implementation.
-//
-// Wraps the official TDLib C API (td_api.tl scheme). The interface layer only
-// sees TdHandle (opaque). All TDLib specifics (td_init, td_authorize, ...) live
-// here and are not visible to native UI.
-//
-// Build: link against the TDLib C library (build instructions generator at
-// https://core.telegram.org/tdlib). No GPL contamination — TDLib is official.
 #pragma once
 
 #include "../transport/transport.hpp"
@@ -18,7 +10,7 @@ public:
     ~TdTransport() override;
 
     // TDLib lifecycle.
-    static bool init(const std::string& storage_dir,
+    bool init(const std::string& storage_dir,
                      const std::string& device_model,
                      const std::string& language_code);
 

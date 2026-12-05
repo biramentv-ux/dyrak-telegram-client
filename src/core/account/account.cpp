@@ -7,7 +7,7 @@ namespace tc {
 
 AccountRegistry::~AccountRegistry() = default;
 
-std::unique_ptr<Account> AccountRegistry::add_account(const std::string& name,
+Account* AccountRegistry::add_account(const std::string& name,
                                                       const std::string& storage_dir) {
     auto account = std::make_unique<Account>();
     account->name = name;
@@ -15,20 +15,22 @@ std::unique_ptr<Account> AccountRegistry::add_account(const std::string& name,
     account->transport = TransportFactory(TransportKind::TdLib).create();
     Account* raw = account.get();
     accounts_.push_back(std::move(account));
-    active_user_id_ = 0;  // switching the active account restarts the process
-    return std::unique_ptr<Account>(raw);
+    return raw;  // lifetime owned by this registry
 }
 
 const Account* AccountRegistry::get(int64_t user_id) const {
+    if (user_id <= 0) return nullptr;
     for (const auto& a : accounts_)
         if (a->user_id == user_id) return a.get();
     return nullptr;
 }
 
 const Account* AccountRegistry::activate(int64_t user_id) {
-    for (auto& a : accounts_)
-        if (a->user_id == user_id) { a->is_active = true; active_user_id_ = user_id; return a.get(); }
-    return nullptr;
+    const auto* selected=get(user_id);
+    if (!selected) return nullptr;
+    for (auto& a : accounts_) a->is_active = (a.get() == selected);
+    active_user_id_=user_id;
+    return selected;
 }
 
 std::vector<Account*> AccountRegistry::all() {

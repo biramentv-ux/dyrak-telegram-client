@@ -31,7 +31,8 @@ std::unique_ptr<TdHandle> TdTransport::start_phone_auth(
 
 std::unique_ptr<Contact> TdTransport::get_me(TdHandle account) {
     // td_get_me(account) -> TdObject* User -> Contact.
-    return std::make_unique<Contact>();
+    (void)account;
+    return nullptr;
 }
 
 TransportResult TdTransport::send_message(TdHandle account,
@@ -39,9 +40,8 @@ TransportResult TdTransport::send_message(TdHandle account,
                                           const std::string& body) {
     // td_send_message(account, chat_id, body) -> Message with server_message_id.
     TransportResult r;
-    r.ok = true;
-    r.ok_message = body;
-    r.ok_server_message_id = 1;
+    (void)account; (void)chat_id; (void)body;
+    r.error = "Legacy mock transport is not authenticated; use tc_phase0";
     return r;
 }
 
@@ -63,7 +63,7 @@ std::vector<Contact> TdTransport::get_contacts(TdHandle account,
 bool TdTransport::is_connected(TdHandle account) {
     // td_is_connected(account) -> bool.
     (void)account;
-    return true;
+    return false;
 }
 
 std::string TdTransport::diagnostics(TdHandle account) const {

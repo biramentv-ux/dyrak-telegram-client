@@ -9,6 +9,8 @@
 #include "../src/core/transport/transport.hpp"
 
 #include <cassert>
+#include <vector>
+#include "../src/core/account/account.hpp"
 #include <cstdio>
 #include <string>
 
@@ -23,17 +25,24 @@ static void test_crypto() {
     CHECK(tc::validate_passphrase("short") == false);
     CHECK(tc::validate_passphrase(std::string(12, 'a')) == true);
 
-    std::vector<uint8_t> salt = tc::random_salt(tc::Argon2Params::salt_bytes);
+    std::vector<uint8_t> salt = tc::random_salt(tc::Argon2Params{}.salt_bytes);
     auto key = tc::argon2id(std::string(24, 'p'), salt, tc::Argon2Params{});
-    CHECK(key.size() == tc::Argon2Params::hash_bytes);
+    CHECK(key.size() == tc::Argon2Params{}.hash_bytes);
     CHECK(tc::verify_passphrase(std::string(24, 'p'), salt, key) == true);
     CHECK(tc::verify_passphrase(std::string(24, 'q'), salt, key) == false);
 
-    std::string plaintext = "secret local db blob";
+    std::vector<uint8_t> plaintext{1,2,3,4,0,9}, decoded;
     std::vector<uint8_t> blob;
-    CHECK(tc::encrypt_blob(std::string(24, 'p'), std::vector<uint8_t>(plaintext.begin(), plaintext.end()), blob));
-    CHECK(tc::decrypt_blob(std::string(24, 'p'), blob, plaintext) == true);
-    CHECK(tc::decrypt_blob(std::string(24, 'wrong'), blob, plaintext) == false);  // wrong passphrase
+    CHECK(tc::encrypt_blob(std::string(24, 'p'), plaintext, blob));
+    CHECK(tc::decrypt_blob(std::string(24, 'p'), blob, decoded) == true);
+    CHECK(decoded == plaintext);
+    CHECK(tc::decrypt_blob(std::string(24, 'w'), blob, decoded) == false);
+    blob.back() ^= 1;
+    CHECK(!tc::decrypt_blob(std::string(24, 'p'), blob, decoded));
+    CHECK(!tc::decrypt_blob(std::string(24, 'p'), {1,2,3}, decoded));
+    auto params=tc::Argon2Params{}; params.memory_kib=0;
+    bool invalid=false; try {tc::argon2id(std::string(24, 'p'), salt, params);} catch (...) {invalid=true;}
+    CHECK(invalid);
 }
 
 // ---- cache ----
@@ -125,10 +134,20 @@ static void test_plugin_registry() {
 static void test_transport_factory() {
     auto td = tc::TransportFactory(tc::TransportKind::TdLib).create();
     CHECK(td != nullptr);
-    CHECK(td->is_connected(nullptr) == true);
+    CHECK(!td->is_connected(nullptr));
+    CHECK(!td->send_message(nullptr,1,"fixture").ok);
 
     auto raw = tc::TransportFactory(tc::TransportKind::RawMtProto).create();
     CHECK(raw != nullptr);
+    CHECK(!raw->send_message(nullptr,1,"fixture").ok);
+    CHECK(!raw->is_connected(nullptr));
+    tc::AccountRegistry registry;
+    auto* a=registry.add_account("A","fixture-a");
+    auto* b=registry.add_account("B","fixture-b");
+    CHECK(registry.activate(0)==nullptr);
+    a->user_id=1; b->user_id=2;
+    CHECK(registry.activate(1)==a && a->is_active && !b->is_active);
+    CHECK(registry.activate(2)==b && !a->is_active && b->is_active);
     CHECK(raw->diagnostics(nullptr).find("raw_mtproto") != std::string::npos);
 }
 

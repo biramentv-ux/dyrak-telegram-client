@@ -14,7 +14,7 @@ class RawMtProtoTransport final : public Transport {
 public:
     ~RawMtProtoTransport() override;
 
-    static bool init(const std::string& storage_dir);
+    bool init(const std::string& storage_dir);
 
     std::unique_ptr<TdHandle> start_phone_auth(
         const std::string& phone_number,

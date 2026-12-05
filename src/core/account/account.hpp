@@ -30,7 +30,7 @@ public:
     ~AccountRegistry();
 
     // Register a new account (creates its storage dir + transport).
-    std::unique_ptr<Account> add_account(const std::string& name,
+    Account* add_account(const std::string& name,
                                          const std::string& storage_dir);
 
     // Look up an account by user id.
