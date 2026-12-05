@@ -45,10 +45,10 @@ public:
 
     // Text transform (the only allowed "write" op).
     // Returns modified text, or empty string if transform skipped.
-    virtual std::string transform_text(const std::string& text) = 0;
+    virtual std::string transform_text(const std::string& text) { return text; }
 
     // Inspector entrypoint (read-only metadata).
-    virtual std::string inspect() const = 0;
+    virtual std::string inspect() const { return {}; }
 
     virtual ~Plugin() = default;
 

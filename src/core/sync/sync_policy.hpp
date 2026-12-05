@@ -25,7 +25,7 @@ struct SyncDecision {
 };
 
 // Decides how to treat an incoming update against local state.
-SyncDecision decide_sync(const SyncDecision::ConflictResolution strategy,
+SyncDecision decide_sync(const ConflictResolution strategy,
                          int64_t incoming_server_id,
                          int64_t local_server_id,
                          bool is_local_pending);

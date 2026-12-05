@@ -1,6 +1,8 @@
 #include "plugins/plugin_registry.hpp"
 
 #include <utility>
+#include <stdexcept>
+#include <algorithm>
 
 namespace tc {
 
@@ -14,7 +16,7 @@ std::unique_ptr<Plugin> PluginRegistry::register_plugin(PluginManifest manifest,
         throw std::invalid_argument("unsafe manifest: " + r.detail);
     auto plugin = std::make_unique<Plugin>(std::move(manifest));
     plugins_.push_back(std::move(plugin));
-    return std::make_unique<Plugin>(plugins_.back().get());
+    return std::make_unique<Plugin>(*plugins_.back());
 }
 
 std::unique_ptr<Plugin> PluginRegistry::install_for_profile(const std::string& profile_id,
@@ -23,13 +25,15 @@ std::unique_ptr<Plugin> PluginRegistry::install_for_profile(const std::string& p
     for (auto& p : plugins_)
         if (p->id() == plugin_id) {
             // Reject dangerous caps unless explicitly granted by the profile.
-            std::set<Capability> dangerous = Cap_Send | Cap_Background | Cap_NativeFfi;
-            std::set<Capability> requested = p->manifest().capabilities & dangerous;
-            if (!requested.empty() && !profile_grants.count(dangerous))
+            std::set<Capability> dangerous = {Cap_Send, Cap_Background, Cap_NativeFfi};
+            std::set<Capability> requested;
+            std::set_intersection(p->manifest().capabilities.begin(), p->manifest().capabilities.end(),
+                                  dangerous.begin(), dangerous.end(), std::inserter(requested, requested.begin()));
+            if (!requested.empty() && !std::includes(profile_grants.begin(), profile_grants.end(), requested.begin(), requested.end()))
                 throw std::invalid_argument("dangerous capability needs profile grant");
 
             active_.insert({profile_id, plugin_id});
-            return std::make_unique<Plugin>(p.get());
+            return std::make_unique<Plugin>(*p.get());
         }
     throw std::invalid_argument("unknown plugin id");
 }
@@ -48,8 +52,8 @@ QuarantineEntry PluginRegistry::quarantine(const std::string& id,
     e.bytes = bytes;
     e.status = "inspection_only";
     e.execution_permitted = false;  // never executed
-    quarantine_.push_back(e);       // copy into the vector
-    return std::move(e);            // then move out (never a move-after-move)}]
+    quarantine_.push_back(e);
+    return e;
 }
 
 std::vector<std::string> PluginRegistry::active_for_profile(const std::string& profile_id) const {
@@ -73,7 +77,11 @@ void PluginRegistry::revoke(const std::string& plugin_id) {
 RejectReason PluginRegistry::check_manifest(const PluginManifest& manifest) const {
     if (manifest.id.size() < 3 || manifest.id.size() > 64)
         return {RejectReason::UnknownId, "id length"};
-    if (manifest.capabilities & (Cap_Send | Cap_Background | Cap_NativeFfi))
+    std::set<Capability> dangerous = {Cap_Send, Cap_Background, Cap_NativeFfi};
+    std::set<Capability> inter;
+    std::set_intersection(manifest.capabilities.begin(), manifest.capabilities.end(),
+                          dangerous.begin(), dangerous.end(), std::inserter(inter, inter.end()));
+    if (!inter.empty())
         return {RejectReason::UnsafeCapability, "dangerous capability"};
     if (manifest.max_size_bytes > 512 * 1024)
         return {RejectReason::Oversized, "too large"};

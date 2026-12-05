@@ -8,6 +8,7 @@ namespace tc {
 LocalMessage Cache::put(LocalMessage msg) {
     if (msg.server_message_id == -1)
         throw std::invalid_argument("server_message_id required for outgoing");
+    msg.status = "pending";  // appended locally, awaiting server confirmation
     messages_.push_back(msg);
     std::sort(messages_.begin(), messages_.end(),
               [](const LocalMessage& a, const LocalMessage& b) {

@@ -2,7 +2,7 @@
 
 namespace tc {
 
-SyncDecision decide_sync(SyncDecision::ConflictResolution strategy,
+SyncDecision decide_sync(ConflictResolution strategy,
                          int64_t incoming_server_id,
                          int64_t local_server_id,
                          bool is_local_pending) {
