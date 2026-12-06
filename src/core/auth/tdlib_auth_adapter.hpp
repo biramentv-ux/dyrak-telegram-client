@@ -24,10 +24,12 @@ struct AuthStepResult {
     std::string error;      // reason when sent/advanced are false
 };
 
-// Injected sender: receives the request TYPE name for the current state and
+// Injected sender: receives the current state and the request TYPE that the
+// core auth_flow says belongs to it, sends that request itself (secrets are
+// prompted and held only inside the injected sender, never in the core), and
 // reports the resulting authorization-state string. The real backend wraps
 // td_json_client_send/receive; tests wrap a scripted mock.
-using AuthSendFn = std::function<std::string(const std::string& request_type)>;
+using AuthSendFn = std::function<std::string(AuthState current, const std::string& request_type)>;
 
 // The TDLib request type for a state, or empty when none applies.
 inline std::string tdlib_auth_request_type(AuthState state) {
@@ -40,9 +42,10 @@ inline AuthState map_response_state(const std::string& response_state) {
 }
 
 // One flow step: validate that the current state has a defined request, hand
-// the request type to the injected sender, and map the response. Invalid or
-// terminal states, an empty sender, and unhandled response states are all
-// rejected safely without sending.
+// the state and its request type to the injected sender (which performs the
+// actual send), and map the reported response. Invalid or terminal states,
+// an empty sender, and unhandled response states are all rejected safely
+// without sending.
 AuthStepResult auth_step(AuthState current, const AuthSendFn& send);
 
 }  // namespace tc

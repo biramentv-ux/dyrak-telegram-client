@@ -17,13 +17,24 @@ AuthStepResult auth_step(AuthState current, const AuthSendFn& send) {
         out.next = current;
         return out;
     }
-    const std::string response = send(request_type);
+    const std::string response = send(current, request_type);
     out.sent = true;
     out.next = map_response_state(response);
-    out.advanced = out.next != current && out.next != AuthState::Unknown;
-    if (out.next == AuthState::Unknown) {
+    // P4: an empty/unparseable response (e.g. a timeout) is a safe stop.
+    if (response.empty() || out.next == AuthState::Unknown) {
         out.error = "unhandled response state";
+        out.advanced = false;
+        return out;
     }
+    // P4: reject repeated events (same state again) and unexpected jumps.
+    if (!auth_transition_allowed(current, out.next)) {
+        out.error = std::string("invalid transition from ") + tdlib_state_name(current) +
+                    " to " + tdlib_state_name(out.next);
+        out.advanced = false;
+        out.next = current;  // do not adopt an unauthorized state
+        return out;
+    }
+    out.advanced = out.next != current;
     return out;
 }
 
