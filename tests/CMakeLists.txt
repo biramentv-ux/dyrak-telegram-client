@@ -110,6 +110,16 @@ target_include_directories(tc_e2e_login_regression_test PRIVATE ${CMAKE_SOURCE_D
 target_link_libraries(tc_e2e_login_regression_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_e2e_login_regression_test COMMAND tc_e2e_login_regression_test)
 
+# Offline P16 mock-transport integration regression: UpdatePump + auth_flow +
+# auth_step against one scripted update stream — auth/connection-state
+# ordering, duplicate bursts, invalid/unexpected event handling, and a
+# no-secret-retention pin (recorded requests carry type@state only).
+# No network, no tdjson, no credentials.
+add_executable(tc_mock_transport_integration_test mock_transport_integration_test.cpp)
+target_include_directories(tc_mock_transport_integration_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_mock_transport_integration_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_mock_transport_integration_test COMMAND tc_mock_transport_integration_test)
+
 # Offline P9 transport handle lifetime regression: TransportHandlePolicy
 # transitions (double-open, double-close, destroy-from-open refusal,
 # handle_valid, reset semantics) and the TdTransport session lifecycle
