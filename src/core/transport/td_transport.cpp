@@ -1,4 +1,5 @@
 #include "transport/td_transport.hpp"
+#include "auth/auth_flow.hpp"
 
 // TDLib official C bindings. See https://core.telegram.org/tdlib/docs for the API.
 // The interface layer only sees TdHandle; all TDLib specifics live here.
