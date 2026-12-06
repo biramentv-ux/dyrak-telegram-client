@@ -234,6 +234,85 @@ int main() {
         CHECK(!handle.handle_valid());   // terminal after destroy
     }
 
+    // 10. P14 lifecycle state-transition matrix (offline behaviour pin):
+    //    exhaustive Closed/Open/Destroyed transitions against the profile
+    //    binding guard — every refused transition must leave BOTH the policy
+    //    state and the profile untouched, and every allowed one must behave.
+    //    No network, no tdjson, no credentials.
+    {
+        const fs::path dir = make_temp_profile("tc-session-matrix");
+        create_profile(dir);
+        const auto salt_before = read_salt(dir);
+
+        // (a) initial Closed: refuse, profile untouched, still Closed.
+        tc::TransportHandlePolicy p;
+        CHECK(p.state() == tc::TransportHandleState::Closed);
+        CHECK_THROWS(validate_openable_for_transport(dir, p));
+        CHECK(p.state() == tc::TransportHandleState::Closed);
+        CHECK(read_salt(dir) == salt_before);
+
+        // (b) Closed -> Open allowed; binding passes while Open.
+        CHECK(p.open());
+        CHECK(p.state() == tc::TransportHandleState::Open);
+        CHECK(p.handle_valid());
+        validate_openable_for_transport(dir, p);  // must not throw
+
+        // (c) double-open refused, state unchanged, still binding-allowed.
+        CHECK(!p.open());
+        CHECK(p.state() == tc::TransportHandleState::Open);
+        CHECK(p.handle_valid());
+
+        // (d) destroy refused from Open (would leak the handle), state unchanged.
+        CHECK(!p.destroy());
+        CHECK(p.state() == tc::TransportHandleState::Open);
+
+        // (e) Open -> Closed allowed; binding refused once Closed.
+        CHECK(p.close());
+        CHECK(p.state() == tc::TransportHandleState::Closed);
+        CHECK(!p.handle_valid());
+        CHECK_THROWS(validate_openable_for_transport(dir, p));
+        CHECK(read_salt(dir) == salt_before);      // profile untouched on refusal
+
+        // (f) double-close refused; a CLOSED policy can be reopened (lifecycle
+        //     restarts) — but the destroyed case below proves terminality.
+        CHECK(!p.close());
+        CHECK(p.state() == tc::TransportHandleState::Closed);
+        CHECK(p.open());                            // reopen allowed
+        CHECK(p.state() == tc::TransportHandleState::Open);
+        CHECK(p.handle_valid());
+
+        // (g) Open -> Destroyed refused (leak guard); destroy from Closed is
+        //     terminal: refused binding, refused reopen, refused double-destroy,
+        //     reset() does not resurrect it.
+        CHECK(!p.destroy());                        // open handle cannot be destroyed
+        CHECK(p.state() == tc::TransportHandleState::Open);
+        CHECK(p.close());
+        CHECK(p.destroy());
+        CHECK(p.state() == tc::TransportHandleState::Destroyed);
+        CHECK_THROWS(validate_openable_for_transport(dir, p));  // old handle never rebinds
+        CHECK(!p.open());                          // terminal: no reopen
+        CHECK(!p.close());                         // terminal: no close
+        CHECK(!p.destroy());                       // terminal: no double-destroy
+        CHECK(!p.handle_valid());
+        p.reset();                                 // reset must not resurrect
+        CHECK(p.state() == tc::TransportHandleState::Destroyed);
+        CHECK_THROWS(validate_openable_for_transport(dir, p));
+
+        // (h) fresh policy binds again — recovery only via a NEW handle.
+        tc::TransportHandlePolicy fresh;
+        CHECK(fresh.open());
+        validate_openable_for_transport(dir, fresh);
+        CHECK(fresh.state() == tc::TransportHandleState::Open);
+
+        // (i) invalid profile refused regardless of handle state, no side effects.
+        const fs::path broken = make_temp_profile("tc-session-matrix-broken");
+        fs::create_directories(broken / kDbDirName);
+        CHECK_THROWS(validate_openable_for_transport(broken, fresh));
+        CHECK(!fs::exists(broken / kSaltFileName));
+        CHECK(inspect(broken) == "salt_missing_db_exists");
+        CHECK_THROWS(validate_openable_for_transport(broken, tc::TransportHandlePolicy{}));
+    }
+
     // 9. P13 SecretGuard coverage audit on the call() error path (offline
     //    source pin): the serialised request payload must be wrapped in a
     //    SecretGuard BEFORE td_json_client_send(), so the wipe runs even when
