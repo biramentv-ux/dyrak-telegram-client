@@ -19,4 +19,22 @@ const char* auth_flow_request(AuthState state) {
     return "";
 }
 
+bool auth_transition_allowed(AuthState from, AuthState to) {
+    using A = AuthState;
+    switch (from) {
+    case A::WaitTdlibParameters: return to == A::WaitPhoneNumber || to == A::Error || to == A::Unknown;
+    case A::WaitPhoneNumber:    return to == A::WaitCode || to == A::Error || to == A::Unknown;
+    case A::WaitCode:           return to == A::Ready || to == A::WaitPassword ||
+                                          to == A::WaitEmailAddress || to == A::Error || to == A::Unknown;
+    case A::WaitPassword:       return to == A::Ready || to == A::WaitEmailAddress ||
+                                          to == A::Error || to == A::Unknown;
+    case A::WaitEmailAddress:   return to == A::WaitEmailCode || to == A::Error || to == A::Unknown;
+    case A::WaitEmailCode:      return to == A::Ready || to == A::Error || to == A::Unknown;
+    case A::Ready:              return to == A::Ready;  // ready stays ready
+    case A::Error:              return to == A::Error;  // terminal
+    case A::Unknown:            return to == A::Unknown;  // terminal (safe stop)
+    }
+    return false;
+}
+
 }  // namespace tc

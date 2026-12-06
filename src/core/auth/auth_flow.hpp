@@ -48,4 +48,10 @@ inline bool auth_flow_is_fatal(AuthState state) {
     return auth_flow_request(state)[0] == '\0';
 }
 
+// P4: is a one-step transition between authorization states allowed? Pure
+// logic; Error/Unknown are terminal and Ready only stays Ready. Used by the
+// adapter to reject repeated events and unexpected jumps instead of
+// continuing uncontrolled.
+bool auth_transition_allowed(AuthState from, AuthState to);
+
 }  // namespace tc
