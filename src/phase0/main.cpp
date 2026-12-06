@@ -4,6 +4,10 @@
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include "crypto/crypto.hpp"
+#include "account/session_profile.hpp"
+#include "auth/update_pump.hpp"
+#include "transport/td_transport.hpp"
+#include "auth/auth_flow.hpp"
 #include "profile/profile_lock.hpp"
 #include "profile/profile_store.hpp"
 #include <chrono>
@@ -40,15 +44,6 @@ static std::string choice(const char* label, bool secret=false) {
 }
 // P5.3: single source of truth — tc::forget() (OPENSSL_cleanse + clear).
 static void forget(std::string& s) { tc::forget(s); }
-// P5.3: overwrite every string leaf inside a JSON request after its dump
-// has been sent, so secret copies (api_hash, code, password, email, db key)
-// never survive in freed heap memory.
-static void erase_json_strings(J& j) {
-    for(auto& el : j) {
-        if(el.is_string()) tc::forget(el.get_ref<std::string&>());
-        else if(el.is_object() || el.is_array()) erase_json_strings(el);
-    }
-}
 // Exception-safe wipe: guarantees a secret string is cleansed even when an
 // exception unwinds the sender (e.g. db_key or td.call throws). forget() is
 // idempotent, so explicit forget() calls remain harmless.
@@ -59,6 +54,15 @@ struct SecretGuard {
     SecretGuard(const SecretGuard&)=delete;
     SecretGuard& operator=(const SecretGuard&)=delete;
 };
+// P5.3: overwrite every string leaf inside a JSON request after its dump
+// has been sent, so secret copies (api_hash, code, password, email, db key)
+// never survive in freed heap memory.
+static void erase_json_strings(J& j) {
+    for(auto& el : j) {
+        if(el.is_string()) tc::forget(el.get_ref<std::string&>());
+        else if(el.is_object() || el.is_array()) erase_json_strings(el);
+    }
+}
 static std::string field(const J& j,const char* key) {
     if(!j.contains(key)) return {};
     const auto& v=j.at(key);
@@ -75,16 +79,33 @@ static std::string display(std::string s) {
 class Client {
     void* h_=nullptr;
     unsigned serial_=0;
+    tc::UpdatePump pump_; // P7: core-owned receive-loop policy (coalescing)
 public:
+    // P9/P11: core-owned session-handle lifecycle; public so main() can bind
+    // the profile against it via session_profile::validate_openable_for_transport.
+    tc::TransportHandlePolicy policy_;
     Client() {
         td_json_client_execute(nullptr,R"({"@type":"setLogVerbosityLevel","new_verbosity_level":0})");
         h_=td_json_client_create();
         if(!h_) throw std::runtime_error("TDLib client creation failed");
+        if(!policy_.open()) throw std::runtime_error("TDLib session policy open failed");
     }
-    ~Client(){if(h_) td_json_client_destroy(h_);}
+    ~Client(){if(h_) td_json_client_destroy(h_); policy_.destroy();}
     Client(const Client&)=delete;
     Client& operator=(const Client&)=delete;
+    // P9/P11: single-owner session lifecycle. close() releases the handle
+    // (Open -> Closed) exactly once; destroy() marks it terminal. Use after
+    // close/destroy is refused everywhere (call(), changed_state(), receive()).
+    bool close() {
+        if(!policy_.close()) return false;  // double-close refused
+        if(h_) { td_json_client_destroy(h_); h_=nullptr; }
+        return true;
+    }
+    void destroy() { policy_.destroy(); if(h_) { td_json_client_destroy(h_); h_=nullptr; } }
+    bool session_open() const { return policy_.handle_valid(); }
+    tc::TransportHandleState session_state() const { return policy_.state(); }
     J receive(double s) {
+        if(!policy_.handle_valid()) throw std::runtime_error("TDLib session closed");
         const auto* v=td_json_client_receive(h_,s);
         return v ? J::parse(v,nullptr,false) : J{};
     }
@@ -106,9 +127,11 @@ public:
         std::cout << "Logged out successfully.\n";
     }
     J call(J r, int seconds=20, bool tolerate_error=false) {
+        if(!policy_.handle_valid()) throw std::runtime_error("TDLib session closed");
         const auto id=std::to_string(++serial_);
         r["@extra"]=id;
         auto raw=r.dump();
+        SecretGuard raw_guard{raw}; // wipe serialised payload even if send/receive throws
         td_json_client_send(h_,raw.c_str());
         forget(raw);
         erase_json_strings(r);
@@ -116,6 +139,10 @@ public:
         while(Clock::now()<until) {
             J out=receive(.2);
             if(!out.is_object() || field(out,"@extra")!=id) continue;
+            // P7: non-matching traffic (updates, connection states) is fed
+            // through the core pump so coalesced events are never lost; the
+            // matching response itself is returned unchanged.
+            pump_.push(type(out),type(out.value("authorization_state",J{})));
             if(type(out)=="error" && !tolerate_error)
                 throw std::runtime_error("TDLib error code "+field(out,"code"));
             return out;
@@ -124,19 +151,24 @@ public:
     }
     std::string auth_state() { return type(call({{"@type","getAuthorizationState"}},5)); }
     std::string changed_state(const std::string& old) {
+        // P7: every raw update passes through the core pump, which coalesces
+        // duplicate authorization-state reports and tracks connection state;
+        // this loop only consumes the pending coalesced event. The observable
+        // behaviour is identical to the pre-P7 loop: same 30 s deadline, same
+        // polling cadence, and only allowed transitions are adopted.
         const auto until=Clock::now()+std::chrono::seconds(30);
         for(;;) {
             auto state=auth_state();
             if(state!=old) return state;
+            auto [pending,ok]=pump_.next_state(tc::auth_state_from_tdlib(old));
+            if(!pending.empty() && ok) return pending;  // adopt the allowed new state
             if(Clock::now()>until) throw std::runtime_error("Authorization did not advance");
             const auto update=receive(.2);
-            if(type(update)=="updateAuthorizationState") {
-                const auto next=type(update.value("authorization_state",J{}));
-                if(!next.empty() && next!=old) return next;
-            }
+            const auto update_state=type(update.value("authorization_state",J{}));
+            pump_.push(type(update),update_state);
         }
     }
-    void close() {
+    void close_gracefully() {
         call({{"@type","close"}},5);
     }
 };
@@ -145,25 +177,24 @@ static std::string utf8_path(const fs::path& path) {
     auto u=path.u8string();
     return {u.begin(),u.end()};
 }
+// P5.2: on-disk session policy delegated to tc::session_profile — inspect()
+// decides the state, empty profiles are confirmed by the user and then created
+// via create_profile(), every other non-ok state refuses with the same message
+// as before, and read_salt() feeds the KDF. Console behaviour is unchanged.
 static std::string db_key(const fs::path& dir, std::string& passphrase) {
     if(!tc::validate_passphrase(passphrase)) throw std::runtime_error("Use a passphrase of at least 12 bytes");
-    const auto salt_path=dir/"tdlib-salt.bin";
-    std::vector<uint8_t> salt(16);
-    if(fs::exists(salt_path)) {
-        std::ifstream f(salt_path,std::ios::binary);
-        f.read(reinterpret_cast<char*>(salt.data()),salt.size());
-        if(!f || f.peek()!=EOF) throw std::runtime_error("Invalid profile salt; refusing to overwrite");
-    } else {
-        if(fs::exists(dir/"db")) throw std::runtime_error("Existing database without salt; refusing to overwrite");
+    const auto status=tc::session_profile::inspect(dir);
+    if(status=="empty") {
         auto again=choice("Repeat new database passphrase: ",true);
         const bool same=again==passphrase; forget(again);
         if(!same) throw std::runtime_error("Passphrases do not match");
-        fs::create_directories(dir);
-        salt=tc::random_salt(salt.size());
-        std::ofstream f(salt_path,std::ios::binary|std::ios::trunc);
-        f.write(reinterpret_cast<const char*>(salt.data()),salt.size()); f.flush();
-        if(!f) throw std::runtime_error("Could not save profile salt");
+        tc::session_profile::create_profile(dir);
+    } else if(status!="ok") {
+        throw std::runtime_error(status=="salt_missing_db_exists"
+            ? "Existing database without salt; refusing to overwrite"
+            : "Invalid profile salt; refusing to overwrite");
     }
+    const auto salt=tc::session_profile::read_salt(dir);
     auto key=tc::argon2id(passphrase,salt,{});
     forget(passphrase);
     unsigned char b64[45]{};
@@ -175,21 +206,27 @@ static std::string db_key(const fs::path& dir, std::string& passphrase) {
     return result;
 }
 
-static void login(Client& td,const fs::path& dir) {
-    std::string state=td.auth_state();
-    for(unsigned attempts=0;attempts<18;++attempts) {
-        if(state=="authorizationStateReady") return;
+// Real AuthSendFn backend over td_json_client_send/receive (P4). The injected
+// sender OWNS the send: it prompts for, validates and immediately cleanses
+// every secret, builds the one request the core auth_flow says belongs to
+// `request_type`, executes it, and reports the new authorization state. The
+// core never sees credentials; secrets exist only inside this lambda and are
+// wiped with forget() after use.
+static tc::AuthSendFn make_tdlib_sender(Client& td,const fs::path& dir) {
+    return [&td,&dir](tc::AuthState state,const std::string& request_type)->std::string {
         J r;
-        if(state=="authorizationStateWaitTdlibParameters") {
+        if(request_type=="setTdlibParameters") {
             auto id=choice("Telegram API ID (my.telegram.org): ");
             if(id.empty()||id.size()>10||id.find_first_not_of("0123456789")!=std::string::npos)
                 throw std::runtime_error("Invalid Telegram API ID");
             const auto num=std::stoll(id);
             if(num<1||num>2147483647) throw std::runtime_error("Invalid Telegram API ID");
             auto hash=choice("Telegram API hash: ",true);
+            SecretGuard gh{hash};
             if(hash.size()!=32||hash.find_first_not_of("0123456789abcdefABCDEF")!=std::string::npos)
                 throw std::runtime_error("Invalid Telegram API hash");
             auto pass=choice("Local database passphrase: ",true);
+            SecretGuard pg{pass};
             auto key=db_key(dir,pass);
             SecretGuard kg{key}; // P4.4: derived DB key is wiped even if payload build throws
             r={{"@type","setTdlibParameters"},{"database_directory",utf8_path(dir/"db")},
@@ -198,29 +235,52 @@ static void login(Client& td,const fs::path& dir) {
                {"use_message_database",true},{"use_secret_chats",false},{"system_language_code","bg"},
                {"device_model","Dyrak Phase 0 Windows"},{"system_version","Windows"},{"application_version","0.1.0"}};
             forget(key);forget(hash);
-        } else if(state=="authorizationStateWaitPhoneNumber") {
+        } else if(request_type=="setAuthenticationPhoneNumber") {
             auto v=choice("Phone number with +country code: ",true);
+            SecretGuard vg(v);
             if(v.size()<7||v.size()>16||v.front()!='+'||v.substr(1).find_first_not_of("0123456789")!=std::string::npos)
                 throw std::runtime_error("Invalid phone format");
             r={{"@type","setAuthenticationPhoneNumber"},{"phone_number",v}};forget(v);
-        } else if(state=="authorizationStateWaitCode") {
+        } else if(request_type=="checkAuthenticationCode") {
             auto v=choice("Telegram login code: ",true);
+            SecretGuard vg(v);
             if(v.empty()||v.size()>32) throw std::runtime_error("Invalid login code");
             r={{"@type","checkAuthenticationCode"},{"code",v}};forget(v);
-        } else if(state=="authorizationStateWaitPassword") {
+        } else if(request_type=="checkAuthenticationPassword") {
             auto v=choice("Telegram account password (not the local passphrase): ",true);
+            SecretGuard vg(v);
             r={{"@type","checkAuthenticationPassword"},{"password",v}};forget(v);
-        } else if(state=="authorizationStateWaitEmailAddress") {
+        } else if(request_type=="setAuthenticationEmailAddress") {
             auto v=choice("Telegram login email: ",true);
+            SecretGuard vg(v);
             r={{"@type","setAuthenticationEmailAddress"},{"email_address",v}};forget(v);
-        } else if(state=="authorizationStateWaitEmailCode") {
+        } else if(request_type=="checkAuthenticationEmailCode") {
             auto v=choice("Telegram email validation code: ",true);
+            SecretGuard vg(v);
             r={{"@type","checkAuthenticationEmailCode"},{"code",{{"@type","emailAddressAuthenticationCode"},{"code",v}}}};forget(v);
         } else {
-            throw std::runtime_error("This Phase 0 client does not handle "+display(state));
+            // The core only ever passes request types from auth_flow_request().
+            throw std::runtime_error("Unknown auth request type: "+request_type);
         }
         td.call(std::move(r),30);
-        state=td.changed_state(state);
+        return td.changed_state(tc::tdlib_state_name(state));
+    };
+}
+
+// Login is now a single shared flow: the core adapter (tc::auth_step) decides
+// which request belongs to which state, and the injected TDLib sender executes
+// it. No duplicated request-building or state-switch logic remains here.
+static void login(Client& td,const fs::path& dir) {
+    tc::AuthSendFn sender=make_tdlib_sender(td,dir);
+    auto state=tc::auth_state_from_tdlib(td.auth_state());
+    for(unsigned attempts=0;attempts<18;++attempts) {
+        if(tc::auth_flow_is_done(state)) return;
+        auto step=tc::auth_step(state,sender);
+        if(!step.sent)
+            throw std::runtime_error("Auth flow refused state "+std::string(tc::tdlib_state_name(state))+": "+step.error);
+        if(!step.advanced)
+            throw std::runtime_error("Authorization did not advance from "+std::string(tc::tdlib_state_name(state)));
+        state=step.next;
     }
     throw std::runtime_error("Authorization step limit reached");
 }
@@ -228,11 +288,11 @@ static void login(Client& td,const fs::path& dir) {
 int main(int argc,char** argv) try {
     if(argc==2 && std::string(argv[1])=="--probe") {
         Client td;
-        auto state=td.auth_state();
-        if(state!="authorizationStateWaitTdlibParameters")
+        auto state=tc::auth_state_from_tdlib(td.auth_state());
+        if(state!=tc::AuthState::WaitTdlibParameters)
             throw std::runtime_error("Unexpected initial state");
-        std::cout<<"REAL_TDLIB_OK "<<state<<'\n';
-        td.close();return 0;
+        std::cout<<"REAL_TDLIB_OK "<<tc::tdlib_state_name(state)<<'\n';
+        td.close_gracefully(); td.close(); return 0;
     }
     // P5.5: multi-account profile management (offline, no TDLib involved).
     const auto* local_env=std::getenv("LOCALAPPDATA");
@@ -315,6 +375,13 @@ int main(int argc,char** argv) try {
     }
     std::cout<<"Local TDLib login. Never post credentials in chat.\n";
     Client td;
+    // P11: cross-module guard — bind the profile to this live session only.
+    // A closed/destroyed transport handle refuses to bind (throws, profile
+    // untouched); an invalid profile is refused by the same guard before any
+    // creation happens inside login()/db_key().
+    if(!td.session_open())
+        throw std::runtime_error("TDLib session not open; refusing to bind profile");
+    tc::session_profile::validate_openable_for_transport(dir, td.policy_);
     login(td,dir);
     const auto self=td.call({{"@type","getMe"}});
     if(type(self)!="user"||field(self,"id").empty()) throw std::runtime_error("getMe did not return a user");
@@ -330,9 +397,9 @@ int main(int argc,char** argv) try {
         std::cout<<ids.size()<<". "<<display(field(chat,"title"))<<'\n';
     }
     std::cout<<"Private chats: "<<ids.size()<<'\n';
-    if(ids.empty()){td.close();return 0;}
+    if(ids.empty()){td.close_gracefully(); td.close(); return 0;}
     const auto picked=choice("Private chat number to read the latest messages, or Enter to exit: ");
-    if(picked.empty()){td.close();return 0;}
+    if(picked.empty()){td.close_gracefully(); td.close(); return 0;}
     if(picked.size()>3 || picked.find_first_not_of("0123456789")!=std::string::npos)
         throw std::runtime_error("Invalid chat selection");
     const auto index=std::stoi(picked);
@@ -346,8 +413,8 @@ int main(int argc,char** argv) try {
         if(type(content)=="messageText") std::cout<<display(field(formatted,"text"))<<'\n';
     }
     const auto body=choice("Test message text (blank closes without sending): ");
-    if(body.empty()){td.close();return 0;}
-    if(choice("Type SEND to confirm, or Enter to exit: ")!="SEND"){td.close();return 0;}
+    if(body.empty()){td.close_gracefully(); td.close(); return 0;}
+    if(choice("Type SEND to confirm, or Enter to exit: ")!="SEND"){td.close_gracefully(); td.close(); return 0;}
     const auto sent=td.call({{"@type","sendMessage"},{"chat_id",ids[index-1]},
         {"input_message_content",{{"@type","inputMessageText"},{"text",{{"@type","formattedText"},{"text",body},{"entities",J::array()}}}}}});
     if(type(sent)!="message"||field(sent,"id").empty()) throw std::runtime_error("Unexpected sendMessage result");
@@ -366,7 +433,6 @@ int main(int argc,char** argv) try {
         }
         std::cout<<(done?"TDLib confirmed the send.\n":"Message still unconfirmed; do not retry automatically.\n");
     }
-    
     // P5.2: Offer logout with confirmation before final close
     std::cout << "\nSession complete. Would you like to log out from Telegram?\n";
     std::cout << "Note: Your local profile and messages will remain on disk.\n";
@@ -378,7 +444,7 @@ int main(int argc,char** argv) try {
     } else {
         std::cout << "Session kept active. Closing client connection.\n";
     }
-    
+    td.close_gracefully();
     td.close();
     return 0;
 } catch(const std::exception& e) {
