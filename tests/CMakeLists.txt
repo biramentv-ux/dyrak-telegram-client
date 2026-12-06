@@ -65,3 +65,14 @@ add_executable(tc_session_profile_test session_profile_test.cpp)
 target_include_directories(tc_session_profile_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_session_profile_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_session_profile_test COMMAND tc_session_profile_test)
+
+# Offline P5.2 delegation pin: src/phase0/main.cpp must run the profile
+# salt/db policy through tc::session_profile (inspect → create_profile,
+# read_salt for the KDF) with identical console behaviour. Static source
+# checks plus the same decision sequence on a temp dir. No network, no tdjson.
+add_executable(tc_phase0_delegation_test phase0_delegation_test.cpp)
+target_compile_definitions(tc_phase0_delegation_test PRIVATE
+  PHASE0_MAIN_PATH="${CMAKE_SOURCE_DIR}/src/phase0/main.cpp")
+target_include_directories(tc_phase0_delegation_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_phase0_delegation_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_phase0_delegation_test COMMAND tc_phase0_delegation_test)
