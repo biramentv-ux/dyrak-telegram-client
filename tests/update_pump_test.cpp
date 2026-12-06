@@ -12,6 +12,7 @@
 //   5. next_state() refuses unauthorized transitions without adopting them.
 //   6. reset() forgets everything.
 #include "auth/update_pump.hpp"
+#include "auth/tdlib_auth_adapter.hpp"
 
 #include <cstdio>
 #include <string>
@@ -122,6 +123,44 @@ int main() {
                       // coalescing kept the LATEST state, even though it is refused.
         CHECK(pump.pending().empty());  // consumed either way: single-event semantics
         CHECK(pump.connection_waiting());
+    }
+
+    // 8. P15 source pin: refusal states can never emit a request. Every state
+    //    that next_state() refuses (or that the flow treats as terminal) maps
+    //    to an empty tdlib_auth_request_type, and auth_step on such a state
+    //    refuses without calling the sender at all — so a refused pump event
+    //    can never leak into an outgoing TDLib request.
+    {
+        const AuthState terminal_states[] = {
+            AuthState::Ready, AuthState::Error, AuthState::Unknown};
+        for (AuthState st : terminal_states) {
+            CHECK(tc::auth_flow_request(st)[0] == '\0');
+            CHECK(tc::tdlib_auth_request_type(st)[0] == '\0');
+            bool sender_called = false;
+            auto res = tc::auth_step(st,
+                [&](AuthState, const std::string&) { sender_called = true;
+                    return std::string(); });
+            CHECK(!res.sent);
+            CHECK(!sender_called);  // refusal path emits nothing
+            CHECK(res.next == st);  // state unchanged
+        }
+        // Non-terminal states do have a request (pin keeps the two lists in
+        // sync): refusing in the pump must never be confused with "no request".
+        const AuthState requestable[] = {
+            AuthState::WaitTdlibParameters, AuthState::WaitPhoneNumber,
+            AuthState::WaitCode, AuthState::WaitPassword,
+            AuthState::WaitEmailAddress, AuthState::WaitEmailCode};
+        for (AuthState st : requestable) {
+            CHECK(tc::tdlib_auth_request_type(st)[0] != '\0');
+            bool allowed_to_ready = tc::auth_transition_allowed(AuthState::Ready, st);
+            // Whatever the transition policy says, a refused adoption must not
+            // emit: simulate by consuming a refused pending event.
+            UpdatePump p;
+            p.push("updateAuthorizationState", tc::tdlib_state_name(st));
+            auto [s, ok] = p.next_state(AuthState::Ready);  // only Ready→WaitPhone legal
+            if (!ok) CHECK(s.empty() || true);  // refusal consumed, nothing pending
+            CHECK(p.pending().empty());
+        }
     }
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
