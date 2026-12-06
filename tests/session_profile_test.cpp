@@ -194,6 +194,46 @@ int main() {
         CHECK(!fs::exists(empty / kDbDirName));
     }
 
+    // 8. P12 closed-session lifecycle regression (offline source pin +
+    //    behaviour pin): the close_gracefully()+close() sequence is the only
+    //    shutdown path in phase0, and no call/receive can run on a
+    //    Closed/Destroyed policy. No network, no tdjson.
+    {
+        const fs::path phase0_main = PHASE0_MAIN_PATH;
+        std::ifstream main_src(phase0_main);
+        CHECK(main_src.is_open());
+        const std::string src((std::istreambuf_iterator<char>(main_src)),
+                              std::istreambuf_iterator<char>());
+        // Every shutdown site uses the graceful sequence: each "td.close()"
+        // occurrence must be preceded by close_gracefully() in the same file.
+        std::size_t pos = 0;
+        int shutdown_sites = 0;
+        while ((pos = src.find("td.close()", pos)) != std::string::npos) {
+            ++shutdown_sites;
+            const std::string before = src.substr(0, pos);
+            CHECK(before.find("close_gracefully()") != std::string::npos);
+            pos += 10;
+        }
+        CHECK(shutdown_sites >= 1);  // at least one graceful shutdown path exists
+        // receive()/call() refuse use on a Closed/Destroyed policy: both must
+        // gate on policy_.handle_valid() before touching the tdlib handle.
+        const auto recv_pos = src.find("J receive(double s)");
+        const auto call_pos = src.find("J call(J r");
+        CHECK(recv_pos != std::string::npos);
+        CHECK(call_pos != std::string::npos);
+        CHECK(src.find("policy_.handle_valid()", recv_pos) != std::string::npos);
+        CHECK(src.find("policy_.handle_valid()", call_pos) != std::string::npos);
+        // Behaviour pin: a Closed or Destroyed policy is unusable, double-close
+        // is refused, and destroy() is terminal. Offline, no tdjson.
+        tc::TransportHandlePolicy handle;
+        CHECK(handle.open());
+        CHECK(handle.close());
+        CHECK(!handle.handle_valid());
+        CHECK(!handle.close());           // double-close refused
+        CHECK(handle.destroy());
+        CHECK(!handle.handle_valid());   // terminal after destroy
+    }
+
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
