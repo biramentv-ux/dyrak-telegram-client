@@ -12,6 +12,7 @@ add_library(tc_core STATIC
   src/core/transport/td_transport.cpp
   src/core/transport/raw_mtproto_transport.cpp
   src/core/account/account.cpp
+  src/core/account/session_profile.cpp
   src/core/profile/profile_lock.cpp
   src/core/profile/profile_store.cpp
   src/core/messages/message_inbox.cpp
