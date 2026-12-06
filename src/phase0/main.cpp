@@ -49,6 +49,16 @@ static void erase_json_strings(J& j) {
         else if(el.is_object() || el.is_array()) erase_json_strings(el);
     }
 }
+// Exception-safe wipe: guarantees a secret string is cleansed even when an
+// exception unwinds the sender (e.g. db_key or td.call throws). forget() is
+// idempotent, so explicit forget() calls remain harmless.
+struct SecretGuard {
+    std::string& s;
+    explicit SecretGuard(std::string& value) noexcept : s(value) {}
+    ~SecretGuard(){ forget(s); }
+    SecretGuard(const SecretGuard&)=delete;
+    SecretGuard& operator=(const SecretGuard&)=delete;
+};
 static std::string field(const J& j,const char* key) {
     if(!j.contains(key)) return {};
     const auto& v=j.at(key);
