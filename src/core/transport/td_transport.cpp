@@ -86,7 +86,39 @@ void TdTransport::submit(const std::string& request_type) {
     case AuthState::Ready:
     case AuthState::Error:
         break;  // terminal states stay terminal
+    case AuthState::WaitPassword:
+    case AuthState::WaitEmailAddress:
+    case AuthState::WaitEmailCode:
+    case AuthState::Unknown:
+        state_ = AuthState::Error;  // not covered by the offline mock
+        break;
     }
+}
+
+AuthState auth_state_from_tdlib(const std::string& state) {
+    if (state == "authorizationStateWaitTdlibParameters") return AuthState::WaitTdlibParameters;
+    if (state == "authorizationStateWaitPhoneNumber") return AuthState::WaitPhoneNumber;
+    if (state == "authorizationStateWaitCode") return AuthState::WaitCode;
+    if (state == "authorizationStateWaitPassword") return AuthState::WaitPassword;
+    if (state == "authorizationStateWaitEmailAddress") return AuthState::WaitEmailAddress;
+    if (state == "authorizationStateWaitEmailCode") return AuthState::WaitEmailCode;
+    if (state == "authorizationStateReady") return AuthState::Ready;
+    return AuthState::Unknown;
+}
+
+const char* tdlib_state_name(AuthState state) {
+    switch (state) {
+    case AuthState::WaitTdlibParameters: return "authorizationStateWaitTdlibParameters";
+    case AuthState::WaitPhoneNumber: return "authorizationStateWaitPhoneNumber";
+    case AuthState::WaitCode: return "authorizationStateWaitCode";
+    case AuthState::WaitPassword: return "authorizationStateWaitPassword";
+    case AuthState::WaitEmailAddress: return "authorizationStateWaitEmailAddress";
+    case AuthState::WaitEmailCode: return "authorizationStateWaitEmailCode";
+    case AuthState::Ready: return "authorizationStateReady";
+    case AuthState::Error: return "error";
+    case AuthState::Unknown: return "authorizationStateUnknown";
+    }
+    return "authorizationStateUnknown";
 }
 
 std::string TdTransport::diagnostics(TdHandle account) const {

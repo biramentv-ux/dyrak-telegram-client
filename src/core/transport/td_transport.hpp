@@ -5,14 +5,29 @@
 namespace tc {
 
 // Auth-authorization states, mirroring TDLib's authorizationState* set
-// (MVP-001 §3.2). The core only ever reports these strings; TDLib stays hidden.
+// (MVP-001 §3.2). The core only ever reports these enum values; TDLib state
+// strings never cross into the interface layer.
 enum class AuthState {
     WaitTdlibParameters,
     WaitPhoneNumber,
     WaitCode,
+    WaitPassword,
+    WaitEmailAddress,
+    WaitEmailCode,
     Ready,
     Error,
+    Unknown,  // any authorizationState* not listed above (or a non-auth update)
 };
+
+// Map a raw TDLib authorization-state string (e.g. "authorizationStateReady",
+// as reported by getAuthorizationState / updateAuthorizationState) to the core
+// enum. Unknown or empty strings map to AuthState::Unknown. Pure logic, no
+// TDLib linkage, so the mapping is unit-testable offline.
+AuthState auth_state_from_tdlib(const std::string& state);
+
+// Inverse mapping for logs/diagnostics; returns "authorizationStateUnknown"
+// for AuthState::Unknown.
+const char* tdlib_state_name(AuthState state);
 
 // Opaque TDLib handle. Never exposed to the interface/native layer.
 class TdTransport final : public Transport {
