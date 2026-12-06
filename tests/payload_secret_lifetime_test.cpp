@@ -51,15 +51,14 @@ static std::string call_step(J r, const std::string& id, void (*sendFn)(const st
 static void noop_send(const std::string&) {}
 static void throwing_send(const std::string&) { throw std::runtime_error("simulated td_json_client_send failure"); }
 
-// P4.3e mirror of the ACTUAL Client::call() lifetime: forget(raw) sits only
-// on the success path, so an exceptional return leaves the serialised buffer
-// un-cleansed. The caller-owned out-buffer lets the test observe that honest
-// limitation instead of assuming every buffer is wiped.
+// P4.3f mirror of the ACTUAL Client::call() lifetime: the serialised buffer
+// is guarded by SecretGuard, so it is cleansed even when the send step throws.
+// The caller-owned out-buffer lets the test observe the post-unwind state.
 static void call_step_owned(J r, const std::string& id, std::string& raw_out, void (*sendFn)(const std::string&)) {
     r["@extra"] = id;
     raw_out = r.dump();
+    SecretGuard guard{raw_out}; // wipes raw_out even when sendFn throws
     sendFn(raw_out);
-    forget(raw_out); // success path only — skipped when sendFn throws
 }
 
 int main() {
@@ -110,10 +109,10 @@ int main() {
         CHECK(r.at("email_address").get<std::string>() == "dummy-email-address"); // copy was real
     }
 
-    // 4. P4.3e honest lifetime: on an exceptional return from the send step,
-    //    the serialised buffer is NOT wiped (forget(raw) is success-path only
-    //    in the real Client::call()). This pins the known limitation so the
-    //    project never claims "all secret buffers wiped on every path".
+    // 4. P4.3f guarded lifetime: on an exceptional return from the send step,
+    //    the serialised buffer IS wiped (SecretGuard in the real Client::call()
+    //    cleanses raw during unwinding). This pins the fixed behaviour so the
+    //    project can claim secret buffers are wiped on every path.
     {
         J r = {{"@type","checkAuthenticationPassword"},{"password","dummy-password-4"}};
         std::string raw;
@@ -124,12 +123,9 @@ int main() {
             threw = true;
         }
         CHECK(threw);
-        // raw_out was serialised from the by-value copy (which also carries
-        // "@extra"), so compare against the payload content, not r.dump():
-        // the serialised secret must still be resident after the throw.
-        CHECK(raw.find("dummy-password-4") != std::string::npos);
-        forget(raw);
+        // SecretGuard cleansed and cleared the serialised buffer during unwind.
         CHECK(raw.empty());
+        CHECK(raw.find("dummy-password-4") == std::string::npos);
     }
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
