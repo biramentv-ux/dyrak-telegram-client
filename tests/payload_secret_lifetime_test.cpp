@@ -51,6 +51,17 @@ static std::string call_step(J r, const std::string& id, void (*sendFn)(const st
 static void noop_send(const std::string&) {}
 static void throwing_send(const std::string&) { throw std::runtime_error("simulated td_json_client_send failure"); }
 
+// P4.3e mirror of the ACTUAL Client::call() lifetime: forget(raw) sits only
+// on the success path, so an exceptional return leaves the serialised buffer
+// un-cleansed. The caller-owned out-buffer lets the test observe that honest
+// limitation instead of assuming every buffer is wiped.
+static void call_step_owned(J r, const std::string& id, std::string& raw_out, void (*sendFn)(const std::string&)) {
+    r["@extra"] = id;
+    raw_out = r.dump();
+    sendFn(raw_out);
+    forget(raw_out); // success path only — skipped when sendFn throws
+}
+
 int main() {
     // 1. Sender payload path: secret copied into JSON, original guarded and
     //    wiped. The JSON copy must still hold the value (it is what gets sent).
@@ -97,6 +108,28 @@ int main() {
         CHECK(threw);
         CHECK(v.empty());                                    // cleansed on unwind
         CHECK(r.at("email_address").get<std::string>() == "dummy-email-address"); // copy was real
+    }
+
+    // 4. P4.3e honest lifetime: on an exceptional return from the send step,
+    //    the serialised buffer is NOT wiped (forget(raw) is success-path only
+    //    in the real Client::call()). This pins the known limitation so the
+    //    project never claims "all secret buffers wiped on every path".
+    {
+        J r = {{"@type","checkAuthenticationPassword"},{"password","dummy-password-4"}};
+        std::string raw;
+        bool threw = false;
+        try {
+            call_step_owned(r, "3", raw, throwing_send);
+        } catch (const std::runtime_error&) {
+            threw = true;
+        }
+        CHECK(threw);
+        // raw_out was serialised from the by-value copy (which also carries
+        // "@extra"), so compare against the payload content, not r.dump():
+        // the serialised secret must still be resident after the throw.
+        CHECK(raw.find("dummy-password-4") != std::string::npos);
+        forget(raw);
+        CHECK(raw.empty());
     }
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
