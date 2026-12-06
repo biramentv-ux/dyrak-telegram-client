@@ -292,7 +292,7 @@ int main(int argc,char** argv) try {
         const std::string a=argv[i];
         if(a=="-h"||a=="--help") { tc::print_help_and_exit(); }
         if(a=="--version") { std::cout<<"telegram-client 0.1.0 (Phase 0)\n"; return 0; }
-        if(a=="--no-color") { setenv("NO_COLOR","1",1); }
+        if(a=="--no-color") { _putenv_s("NO_COLOR","1"); }
     }
     if(argc==2 && std::string(argv[1])=="--probe") {
         Client td;
