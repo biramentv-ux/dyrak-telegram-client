@@ -76,3 +76,12 @@ target_compile_definitions(tc_phase0_delegation_test PRIVATE
 target_include_directories(tc_phase0_delegation_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_phase0_delegation_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_phase0_delegation_test COMMAND tc_phase0_delegation_test)
+
+# Offline P6 receive-loop regression: the update pump coalesces duplicate
+# updateAuthorizationState bursts, ignores all other update types, tracks
+# updateConnectionState without advancing the flow, keeps pending events until
+# consumed, and refuses unauthorized transitions. Scripted sequences only.
+add_executable(tc_update_pump_test update_pump_test.cpp)
+target_include_directories(tc_update_pump_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_update_pump_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_update_pump_test COMMAND tc_update_pump_test)
