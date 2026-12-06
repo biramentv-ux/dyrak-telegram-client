@@ -24,3 +24,8 @@ out/
 verify/logic
 verify/logic.pdb
 verify/*.o
+
+# temporary debug/agent artifacts
+unsloth-tmp/
+rp.html
+Microsoft/
