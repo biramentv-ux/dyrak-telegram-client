@@ -1,8 +1,8 @@
 # Telegram Client — пълен roadmap до финализиране
 ## Инструкции за автоматично изпълнение на етапи
 
-**Последен завършен етап:** P5.2 (2026-12-06, commit 9c2ccc1)  
-**Следващ етап:** P5.3 — Secret buffer lifetime audit
+**Последен завършен етап:** P5.3 (2026-12-06, commit 9ddaddb)  
+**Следващ етап:** P5.4 — Profile lock file improvements
 
 ---
 
