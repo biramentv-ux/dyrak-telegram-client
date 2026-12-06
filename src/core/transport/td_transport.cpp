@@ -24,10 +24,15 @@ bool TdTransport::init(const std::string& storage_dir,
 std::unique_ptr<TdHandle> TdTransport::start_phone_auth(
     const std::string& phone_number,
     const std::string& phone_code) {
-    // td_authorize with AuthorizeCredentials { phone_number_hash, phone_code, phone_code_hash }.
-    // Returns a TdObject* on success (opaque TdHandle).
-    (void)phone_number; (void)phone_code;
-    return std::unique_ptr<TdHandle>(nullptr);
+    // Offline integration with the shared core auth_flow (P1). The state must
+    // be a live, flow-continuable state; the request that belongs to it comes
+    // from auth_flow_request(). Still no network and no fabricated account:
+    // behavior stays "returns null handle" until a real backend is wired.
+    if (auth_flow_is_fatal(state_)) return nullptr;              // invalid/terminal state, safe no-op
+    if (auth_flow_request(state_)[0] == '\0') return nullptr;    // no request defined for this state
+    if (phone_number.empty() || phone_number.size() > 64) return nullptr;
+    if (phone_code.empty() || phone_code.size() > 32) return nullptr;
+    return nullptr;  // never present a fabricated authenticated account
 }
 
 std::unique_ptr<Contact> TdTransport::get_me(TdHandle account) {
