@@ -1,33 +1,11 @@
 #pragma once
 
+#include <functional>
 #include "../transport/transport.hpp"
+#include "../auth/auth_flow.hpp"
+#include "../auth/tdlib_auth_adapter.hpp"
 
 namespace tc {
-
-// Auth-authorization states, mirroring TDLib's authorizationState* set
-// (MVP-001 §3.2). The core only ever reports these enum values; TDLib state
-// strings never cross into the interface layer.
-enum class AuthState {
-    WaitTdlibParameters,
-    WaitPhoneNumber,
-    WaitCode,
-    WaitPassword,
-    WaitEmailAddress,
-    WaitEmailCode,
-    Ready,
-    Error,
-    Unknown,  // any authorizationState* not listed above (or a non-auth update)
-};
-
-// Map a raw TDLib authorization-state string (e.g. "authorizationStateReady",
-// as reported by getAuthorizationState / updateAuthorizationState) to the core
-// enum. Unknown or empty strings map to AuthState::Unknown. Pure logic, no
-// TDLib linkage, so the mapping is unit-testable offline.
-AuthState auth_state_from_tdlib(const std::string& state);
-
-// Inverse mapping for logs/diagnostics; returns "authorizationStateUnknown"
-// for AuthState::Unknown.
-const char* tdlib_state_name(AuthState state);
 
 // Opaque TDLib handle. Never exposed to the interface/native layer.
 class TdTransport final : public Transport {
@@ -64,6 +42,30 @@ public:
     AuthState state() const { return state_; }
     void submit(const std::string& request_type);
 
+    // P3: dependency-injected real backend. When a sender is set, run_auth_step
+    // drives the shared adapter (auth_step) over it, records the resulting
+    // state via submit(), and returns the step result. No sender: safe no-op.
+    // Only the request TYPE crosses the boundary; credentials are supplied by
+    // the caller directly to the backend and are never stored here.
+    void set_auth_sender(AuthSendFn send) { auth_send_ = std::move(send); }
+    AuthStepResult run_auth_step() {
+        AuthStepResult r = auth_step(state_, auth_send_);
+        if (r.sent) {
+            // Keep the transport's own state machine in sync with the adapter.
+            if (auth_send_) submit(std::string(auth_flow_request(state_)));
+            // submit() uses the scripted transitions; the backend's reported
+            // state wins when it advanced somewhere the mock does not cover.
+            if (r.advanced && r.next != AuthState::Ready &&
+                (r.next == AuthState::WaitPassword || r.next == AuthState::WaitEmailAddress ||
+                 r.next == AuthState::WaitEmailCode || r.next == AuthState::Error)) {
+                state_ = r.next;
+            } else if (r.next == AuthState::Ready) {
+                state_ = AuthState::Ready;
+            }
+        }
+        return r;
+    }
+
 private:
     // Opaque TDLib handle owned by this transport for this account.
     TdHandle account_handle_ = nullptr;
@@ -72,6 +74,7 @@ private:
     std::string device_model_;
     std::string language_code_;
     AuthState state_ = AuthState::WaitTdlibParameters;
+    AuthSendFn auth_send_;
 };
 
 }  // namespace tc

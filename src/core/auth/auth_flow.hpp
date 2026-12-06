@@ -6,9 +6,33 @@
 #pragma once
 
 #include <string>
-#include "../transport/td_transport.hpp"
 
 namespace tc {
+
+// Auth-authorization states, mirroring TDLib's authorizationState* set
+// (MVP-001 §3.2). Lives here (not in td_transport.hpp) so auth flow modules
+// can use it without a circular dependency; td_transport.hpp includes this.
+enum class AuthState {
+    WaitTdlibParameters,
+    WaitPhoneNumber,
+    WaitCode,
+    WaitPassword,
+    WaitEmailAddress,
+    WaitEmailCode,
+    Ready,
+    Error,
+    Unknown,  // any authorizationState* not listed above (or a non-auth update)
+};
+
+// Map a raw TDLib authorization-state string (e.g. "authorizationStateReady",
+// as reported by getAuthorizationState / updateAuthorizationState) to the core
+// enum. Unknown or empty strings map to AuthState::Unknown. Pure logic, no
+// TDLib linkage, so the mapping is unit-testable offline.
+AuthState auth_state_from_tdlib(const std::string& state);
+
+// Inverse mapping for logs/diagnostics; returns "authorizationStateUnknown"
+// for AuthState::Unknown.
+const char* tdlib_state_name(AuthState state);
 
 // The TDLib request name that must be sent for a given authorization state.
 // Empty string when the state needs no request (Ready) or cannot be handled
