@@ -97,3 +97,13 @@ target_compile_definitions(tc_phase0_pump_wiring_test PRIVATE
 target_include_directories(tc_phase0_pump_wiring_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_phase0_pump_wiring_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_phase0_pump_wiring_test COMMAND tc_phase0_pump_wiring_test)
+
+# Offline P8 end-to-end auth regression: the full phase0 login() decision
+# sequence (session_profile policy + auth_step/auth_flow + UpdatePump
+# coalescing) against one scripted TDLib mock — happy path, restart with salt
+# reuse, password and email branches, and mid-flow failure with a refused
+# terminal transition. Temp dirs only, no network, no tdjson, no credentials.
+add_executable(tc_e2e_login_regression_test e2e_login_regression_test.cpp)
+target_include_directories(tc_e2e_login_regression_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_e2e_login_regression_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_e2e_login_regression_test COMMAND tc_e2e_login_regression_test)
