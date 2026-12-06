@@ -10,3 +10,10 @@ add_executable(tc_crypto_tests crypto_test.cpp)
 target_include_directories(tc_crypto_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_crypto_tests PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_crypto_tests COMMAND tc_crypto_tests)
+
+# Offline auth state-machine test: WaitTdlibParameters -> WaitPhoneNumber ->
+# WaitCode. No network, no tdjson, no real account (mock backend only).
+add_executable(tc_auth_state_machine_test auth_state_machine_test.cpp)
+target_include_directories(tc_auth_state_machine_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_auth_state_machine_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_auth_state_machine_test COMMAND tc_auth_state_machine_test)
