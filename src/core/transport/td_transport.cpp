@@ -66,6 +66,15 @@ std::vector<Contact> TdTransport::get_contacts(TdHandle account,
     return {};
 }
 
+// P9: diagnostics refuse once the session is closed or destroyed — a handle
+// that no longer exists cannot report live transport state.
+std::string TdTransport::diagnostics(TdHandle account) const {
+    if (!policy_.handle_valid()) return "tdlib:session-not-open";
+    // "tdlib:<device_model>/<storage_dir>"
+    (void)account;
+    return "tdlib:" + device_model_ + "/" + storage_dir_;
+}
+
 bool TdTransport::is_connected(TdHandle account) {
     // td_is_connected(account) -> bool.
     (void)account;
@@ -125,12 +134,6 @@ const char* tdlib_state_name(AuthState state) {
     case AuthState::Unknown: return "authorizationStateUnknown";
     }
     return "authorizationStateUnknown";
-}
-
-std::string TdTransport::diagnostics(TdHandle account) const {
-    // "tdlib:<device_model>/<storage_dir>"
-    (void)account;
-    return "tdlib:" + device_model_ + "/" + storage_dir_;
 }
 
 }  // namespace tc

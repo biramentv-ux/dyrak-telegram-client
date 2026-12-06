@@ -2,6 +2,7 @@
 
 #include <functional>
 #include "../transport/transport.hpp"
+#include "../transport/transport_handle.hpp"
 #include "../auth/auth_flow.hpp"
 #include "../auth/tdlib_auth_adapter.hpp"
 
@@ -42,6 +43,19 @@ public:
     AuthState state() const { return state_; }
     void submit(const std::string& request_type);
 
+    // P9: explicit session lifetime with single-owner handle ownership.
+    // open_session() takes ownership of the opaque handle (Closed -> Open);
+    // close_session() releases it (Open -> Closed); double-close and
+    // use-after-close are refused (false / safe no-op), and destroy_session()
+    // makes the transport terminal. The auth flow keeps working without a
+    // session (submit()/run_auth_step() stay available), but diagnostics and
+    // account-bound calls refuse once the session is closed or destroyed.
+    bool open_session() { return policy_.open(); }
+    bool close_session() { return policy_.close(); }
+    bool destroy_session() { return policy_.destroy(); }
+    bool session_open() const { return policy_.handle_valid(); }
+    TransportHandleState session_state() const { return policy_.state(); }
+
     // P3: dependency-injected real backend. When a sender is set, run_auth_step
     // drives the shared adapter (auth_step) over it, records the resulting
     // state via submit(), and returns the step result. No sender: safe no-op.
@@ -69,6 +83,9 @@ public:
 private:
     // Opaque TDLib handle owned by this transport for this account.
     TdHandle account_handle_ = nullptr;
+
+    // P9: single-owner lifecycle policy (transport_handle.hpp).
+    TransportHandlePolicy policy_;
 
     std::string storage_dir_;
     std::string device_model_;

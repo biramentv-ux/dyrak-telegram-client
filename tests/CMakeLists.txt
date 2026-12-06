@@ -107,3 +107,14 @@ add_executable(tc_e2e_login_regression_test e2e_login_regression_test.cpp)
 target_include_directories(tc_e2e_login_regression_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_e2e_login_regression_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_e2e_login_regression_test COMMAND tc_e2e_login_regression_test)
+
+# Offline P9 transport handle lifetime regression: TransportHandlePolicy
+# transitions (double-open, double-close, destroy-from-open refusal,
+# handle_valid, reset semantics) and the TdTransport session lifecycle
+# (open/close ownership, use-after-close diagnostics refusal, flow stays
+# usable while closed, destroyed stays terminal). In-memory only, no network,
+# no tdjson, no credentials.
+add_executable(tc_transport_handle_test transport_handle_test.cpp)
+target_include_directories(tc_transport_handle_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_transport_handle_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_transport_handle_test COMMAND tc_transport_handle_test)
