@@ -6,14 +6,29 @@
 
 namespace tc {
 
-bool terminal_supports_colors() {
-    // Check if stdout is a console (not redirected).
+namespace {
+// P7: one-time console init. Enables ANSI virtual-terminal processing on
+// Windows 10+ consoles so color codes render instead of showing raw escapes.
+// Honours the NO_COLOR environment convention (https://no-color.org).
+bool g_colors_initialized = false;
+bool g_colors_enabled = false;
+
+void init_console_colors() {
+    if (g_colors_initialized) return;
+    g_colors_initialized = true;
+    const char* no_color = std::getenv("NO_COLOR");
+    if (no_color && *no_color) { g_colors_enabled = false; return; }
     HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
     DWORD mode = 0;
-    if (!GetConsoleMode(h, &mode)) return false;
-    // Check if virtual terminal processing is enabled or can be enabled.
-    // For now, assume Windows 10+ supports it if it's a console.
-    return true;
+    if (!GetConsoleMode(h, &mode)) { g_colors_enabled = false; return; }
+    // ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004 (not in older SDK headers).
+    if (SetConsoleMode(h, mode | 0x0004)) g_colors_enabled = true;
+}
+}  // namespace
+
+bool terminal_supports_colors() {
+    init_console_colors();
+    return g_colors_enabled;
 }
 
 std::string colored(const std::string& text, const std::string& color_code) {

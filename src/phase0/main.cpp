@@ -10,6 +10,7 @@
 #include "auth/auth_flow.hpp"
 #include "profile/profile_lock.hpp"
 #include "profile/profile_store.hpp"
+#include "cli_utils.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -286,6 +287,13 @@ static void login(Client& td,const fs::path& dir) {
 }
 
 int main(int argc,char** argv) try {
+    // P7: CLI UX — help, version and color control flags.
+    for(int i=1;i<argc;++i) {
+        const std::string a=argv[i];
+        if(a=="-h"||a=="--help") { tc::print_help_and_exit(); }
+        if(a=="--version") { std::cout<<"telegram-client 0.1.0 (Phase 0)\n"; return 0; }
+        if(a=="--no-color") { setenv("NO_COLOR","1",1); }
+    }
     if(argc==2 && std::string(argv[1])=="--probe") {
         Client td;
         auto state=tc::auth_state_from_tdlib(td.auth_state());
@@ -448,5 +456,7 @@ int main(int argc,char** argv) try {
     td.close();
     return 0;
 } catch(const std::exception& e) {
-    std::cerr<<"Phase 0: "<<display(e.what())<<'\n'; return 1;
+    // P7: clear, consistent error output (red + bold on interactive consoles).
+    tc::print_error("Phase 0: "+display(e.what()));
+    return 1;
 }

@@ -130,3 +130,12 @@ add_executable(tc_transport_handle_test transport_handle_test.cpp)
 target_include_directories(tc_transport_handle_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_transport_handle_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_transport_handle_test COMMAND tc_transport_handle_test)
+
+# P7: CLI UX regression test — help text content, colored()/print helpers
+# behave correctly when color is disabled (deterministic under CTest). No
+# network, no TDLib, no credentials.
+add_executable(tc_cli_utils_test cli_utils_test.cpp)
+target_include_directories(tc_cli_utils_test PRIVATE ${CMAKE_SOURCE_DIR}/src/phase0)
+target_sources(tc_cli_utils_test PRIVATE ${CMAKE_SOURCE_DIR}/src/phase0/cli_utils.cpp)
+add_test(NAME tc_cli_utils_test COMMAND tc_cli_utils_test)
+set_tests_properties(tc_cli_utils_test PROPERTIES ENVIRONMENT "NO_COLOR=1")
