@@ -3,7 +3,7 @@
 // Covers the three acceptance pillars without TDLib or network:
 //   1. Real-time receive: updateNewMessage JSON (the exact shape TDLib
 //      pushes) parses into a Receive event with chat id, message id and
-//      body (both string and entity-array forms of formattedText);
+//      body (formattedText.text string with optional entities array);
 //      irrelevant/malformed updates are ignored, never fatal.
 //   2. Status tracking: updateMessageSendSucceeded / updateMessageSendFailed
 //      parse into StatusChange{Sent|Failed}; unknown @type is ignored.
@@ -31,12 +31,16 @@ int main() {
 
     // ---- 1. Real-time receive parsing (TDLib update shapes) ----
     {
-        const std::string update =
-            R"json({"@type": "updateNewMessage", "message": {"@type": "message","
-            json"message_id": 42, "chat_id": 777,"
-            json"sender_id": {"@type": "messageSenderUser", "user_id": 5},"
-            json"content": {"@type": "messageText","
-            json"text": {"@type": "formattedText", "text": "hello there"})}
+        const std::string update = R"json({
+            "@type": "updateNewMessage",
+            "message": {
+                "@type": "message", "id": 42, "chat_id": 777,
+                "sender_id": {"@type": "messageSenderUser", "user_id": 5},
+                "content": {
+                    "@type": "messageText",
+                    "text": {"@type": "formattedText", "text": "hello there", "entities": []}
+                }
+            }
         })json";
         const auto e = parse_td_update(update);
         check(e.has_value(), "updateNewMessage parses");
@@ -48,19 +52,20 @@ int main() {
         }
     }
     {
-        // text as entity array: first "text" string wins.
+        // A formattedText payload uses string text plus an entities array.
         const auto e = parse_td_update(R"({
             "@type": "updateNewMessage",
             "message": {
-                "message_id": 7,
+                "id": 7,
                 "chat_id": 8,
                 "content": {"@type": "messageText", "text": {"@type": "formattedText",
-                    "text": [{"@type": "textEntityTypeBold", "offset": 0, "length": 3}, "hello"],
-                    "entities": []}}
+                    "text": "hello",
+                    "entities": [{"offset": 0, "length": 3,
+                                  "type": {"@type": "textEntityTypeBold"}}]}}
             }
         })");
         check(e.has_value() && e->message_id == 7 && e->body == "hello",
-              "array-form formattedText body extracted");
+              "formattedText with entities extracted");
     }
     {
         // Irrelevant update types are ignored, not errors.
@@ -73,20 +78,30 @@ int main() {
               "updateNewMessage without message ignored");
     }
 
+    {
+        check(!parse_td_update(R"({"@type":"updateNewMessage",
+            "message":{"message_id":42,"chat_id":8}})").has_value(),
+              "legacy message_id without TDLib id is ignored");
+        check(!parse_td_update(R"({"@type":"updateNewMessage",
+            "message":{"id":"2","chat_id":8}})").has_value(),
+              "message id encoded as a string is ignored");
+    }
+
     // ---- 2. Status tracking ----
     {
         const auto ok = parse_td_update(R"({
             "@type": "updateMessageSendSucceeded",
-            "old_message_id": 10, "message": {"message_id": 10, "chat_id": 99}
+            "old_message_id": 10, "message": {"id": 12, "chat_id": 99}
         })");
         check(ok.has_value() && ok->kind == TdEvent::Kind::StatusChange &&
-              ok->status == TdEvent::Status::Sent && ok->chat_id == 99,
+              ok->status == TdEvent::Status::Sent && ok->chat_id == 99 && ok->message_id == 12,
               "SendSucceeded -> StatusChange Sent");
         const auto fail = parse_td_update(R"({
             "@type": "updateMessageSendFailed",
-            "old_message_id": 11, "message": {"message_id": 11, "chat_id": 99}
+            "old_message_id": 11, "message": {"id": 13, "chat_id": 99}
         })");
-        check(fail.has_value() && fail->status == TdEvent::Status::Failed,
+        check(fail.has_value() && fail->status == TdEvent::Status::Failed &&
+              fail->message_id == 13,
               "SendFailed -> StatusChange Failed");
     }
 

@@ -4,6 +4,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(OpenSSL 3.2 REQUIRED COMPONENTS Crypto)
+find_package(nlohmann_json CONFIG REQUIRED)
 add_library(tc_core STATIC
   src/core/core.cpp
   src/core/transport/transport_factory.cpp
@@ -18,11 +19,10 @@ add_library(tc_core STATIC
   src/core/sync/sync_policy.cpp
   src/core/plugins/plugin_registry.cpp)
 target_include_directories(tc_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
-target_link_libraries(tc_core PUBLIC OpenSSL::Crypto)
+target_link_libraries(tc_core PUBLIC OpenSSL::Crypto PRIVATE nlohmann_json::nlohmann_json)
 enable_testing()
 add_subdirectory(tests)
 
-find_package(nlohmann_json CONFIG REQUIRED)
 find_path(PHASE0_TDLIB_INCLUDE_DIR NAMES td/telegram/td_json_client.h REQUIRED)
 find_library(PHASE0_TDLIB_JSON_LIBRARY NAMES tdjson REQUIRED)
 add_executable(tc_phase0 src/phase0/main.cpp)
