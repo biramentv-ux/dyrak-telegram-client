@@ -73,5 +73,15 @@ void validate_openable(const fs::path& profile_dir) {
     }
 }
 
+void validate_openable_for_transport(const fs::path& profile_dir,
+                                     const TransportHandlePolicy& handle) {
+    // Check the transport handle first: a closed/destroyed session must never
+    // bind to a profile, even if the profile itself is valid.
+    if (!handle.handle_valid()) {
+        throw std::runtime_error("Transport session not open; refusing to bind profile");
+    }
+    validate_openable(profile_dir);
+}
+
 }  // namespace session_profile
 }  // namespace tc

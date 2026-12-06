@@ -12,6 +12,8 @@
 // every rule is unit-testable offline against a temp directory.
 #pragma once
 
+#include "transport/transport_handle.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -57,6 +59,14 @@ void create_profile(const std::filesystem::path& profile_dir);
 // kSaltBytes long. Throws std::runtime_error otherwise (including the
 // salt_missing_db_exists and salt_invalid cases from inspect()).
 void validate_openable(const std::filesystem::path& profile_dir);
+
+// Cross-module guard (P10): validates the profile AND refuses to bind it to
+// a transport session that is not Open. Binding a profile to a Closed or
+// Destroyed transport handle would resurrect a dead session, so it throws
+// std::runtime_error and leaves the profile untouched. Only an Open handle
+// (TransportHandlePolicy::handle_valid()) may bind.
+void validate_openable_for_transport(const std::filesystem::path& profile_dir,
+                                     const TransportHandlePolicy& handle);
 
 }  // namespace session_profile
 }  // namespace tc

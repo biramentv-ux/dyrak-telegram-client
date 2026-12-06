@@ -12,6 +12,7 @@
 // Uses only a temp directory, no network, no tdjson, no real credentials.
 #include "account/session_profile.hpp"
 #include "crypto/crypto.hpp"
+#include "transport/transport_handle.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -114,6 +115,39 @@ int main() {
         const auto salt = read_salt(dir);
         const auto key = tc::argon2id("dummy-passphrase-1234", salt, {});
         CHECK(key.size() == 32);  // derivation works with the stored salt
+    }
+
+    // 6. P10 cross-module guard: profile binding refuses closed/destroyed
+    //    transport sessions. Offline only, no network, no tdjson.
+    {
+        const fs::path dir = make_temp_profile("tc-session-transport");
+        create_profile(dir);
+
+        tc::TransportHandlePolicy handle;
+        // Closed (initial) handle: refuse to bind.
+        CHECK_THROWS(validate_openable_for_transport(dir, handle));
+
+        // Open handle: binding allowed.
+        CHECK(handle.open());
+        validate_openable_for_transport(dir, handle);  // must not throw
+
+        // Closed handle again: refuse (no binding to a dead session).
+        CHECK(handle.close());
+        CHECK_THROWS(validate_openable_for_transport(dir, handle));
+
+        // Destroyed handle: terminal refusal, even after reset().
+        CHECK(handle.destroy());
+        CHECK_THROWS(validate_openable_for_transport(dir, handle));
+        handle.reset();  // reset must not resurrect a destroyed handle
+        CHECK_THROWS(validate_openable_for_transport(dir, handle));
+
+        // A fresh handle binds again; broken profile still refused.
+        tc::TransportHandlePolicy fresh;
+        CHECK(fresh.open());
+        validate_openable_for_transport(dir, fresh);
+        const fs::path broken = make_temp_profile("tc-session-transport-broken");
+        fs::create_directories(broken / kDbDirName);
+        CHECK_THROWS(validate_openable_for_transport(broken, fresh));
     }
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
