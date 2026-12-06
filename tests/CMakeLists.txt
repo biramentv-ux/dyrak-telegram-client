@@ -33,6 +33,14 @@ target_include_directories(tc_profile_lock_test PRIVATE ${CMAKE_SOURCE_DIR}/src/
 target_link_libraries(tc_profile_lock_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_profile_lock_test COMMAND tc_profile_lock_test)
 
+# P5.5: Multi-account support (basic) — profile store validation, listing,
+# per-profile isolation (salt + db) and single-profile deletion. Offline only;
+# temp directories, no real profiles, no accounts, no network.
+add_executable(tc_multi_account_test multi_account_test.cpp)
+target_include_directories(tc_multi_account_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_multi_account_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_multi_account_test COMMAND tc_multi_account_test)
+
 # P5.3: Secret buffer lifetime audit — verifies tc::forget() fully overwrites
 # secret payloads in place (heap and SSO) so plaintext never survives in
 # freed memory. Offline only; no real accounts, no network.

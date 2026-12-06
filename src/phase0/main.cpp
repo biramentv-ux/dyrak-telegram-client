@@ -5,6 +5,7 @@
 #include <openssl/evp.h>
 #include "crypto/crypto.hpp"
 #include "profile/profile_lock.hpp"
+#include "profile/profile_store.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -222,16 +223,70 @@ int main(int argc,char** argv) try {
         std::cout<<"REAL_TDLIB_OK "<<state<<'\n';
         td.close();return 0;
     }
-    if(argc!=3||std::string(argv[1])!="--local-login") {
-        std::cerr<<"Usage: tc_phase0 --probe | --local-login PROFILE\n";
+    // P5.5: multi-account profile management (offline, no TDLib involved).
+    const auto* local_env=std::getenv("LOCALAPPDATA");
+    if(!local_env||!*local_env) throw std::runtime_error("LOCALAPPDATA unavailable");
+    const auto profiles_base=fs::path(local_env)/"DyrakTDLibPhase0";
+    if(argc==2&&std::string(argv[1])=="--list-profiles") {
+        std::vector<std::string> names;
+        if(!tc::profile_store_list(profiles_base.string(),names)) {
+            std::cout<<"(no profiles yet: "+utf8_path(profiles_base)+")\n";
+            return 0;
+        }
+        std::cout<<"Profiles under "+utf8_path(profiles_base)+":\n";
+        if(names.empty()) std::cout<<"(none)\n";
+        for(const auto& name:names) {
+            const auto dir=fs::path(profiles_base)/name;
+            const bool has_salt=fs::exists(dir/"tdlib-salt.bin");
+            const bool has_db=fs::exists(dir/"db");
+            std::cout<<"  "<<name<<(has_salt?" [salt]":"")<<(has_db?" [db]":"")<<'\n';
+        }
+        return 0;
+    }
+    if(argc==3&&std::string(argv[1])=="--delete-profile") {
+        const std::string name=argv[2];
+        if(!tc::profile_store_validate_name(name))
+            throw std::runtime_error("Profile must contain only letters, digits, underscore or hyphen (<=48 chars)");
+        std::cout<<"This permanently deletes profile '"<<name<<"' (salt, database, files, lock).\n";
+        std::cout<<"Type DELETE to confirm, or anything else to cancel: "<<std::flush;
+        std::string confirm;
+        if(!std::getline(std::cin,confirm)||confirm!="DELETE") {
+            std::cout<<"Delete cancelled.\n";
+            return 0;
+        }
+        const auto status=tc::profile_store_delete(profiles_base.string(),name);
+        if(status!=tc::ProfileStoreStatus::Ok) {
+            if(status==tc::ProfileStoreStatus::NotFound)
+                throw std::runtime_error("No such profile: "+name);
+            throw std::runtime_error("Profile delete failed: "+std::string(tc::profile_store_status_name(status)));
+        }
+        std::cout<<"Profile '"<<name<<"' deleted. Other profiles are untouched.\n";
+        return 0;
+    }
+    // Login: tc_phase0 --local-login [--profile] NAME  (bare NAME also accepted)
+    if(argc!=3&&argc!=4) {
+        std::cerr<<"Usage: tc_phase0 --probe | --list-profiles | --delete-profile NAME | --local-login [--profile] NAME\n";
         return 2;
     }
-    const std::string profile=argv[2];
-    if(profile.empty()||profile.size()>48||profile.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)
-        throw std::runtime_error("Profile must contain only letters, digits, underscore or hyphen");
-    const auto* local=std::getenv("LOCALAPPDATA");
-    if(!local||!*local) throw std::runtime_error("LOCALAPPDATA unavailable");
-    const auto dir=fs::path(local)/"DyrakTDLibPhase0"/profile;
+    std::string profile;
+    if(std::string(argv[1])!="--local-login") {
+        std::cerr<<"Usage: tc_phase0 --probe | --list-profiles | --delete-profile NAME | --local-login [--profile] NAME\n";
+        return 2;
+    }
+    if(argc==4) {
+        if(std::string(argv[2])!="--profile") {
+            std::cerr<<"Usage: tc_phase0 --local-login [--profile] NAME\n";
+            return 2;
+        }
+        profile=argv[3];
+    } else {
+        profile=argv[2];
+    }
+    if(profile.empty()||profile.front()=='-')
+        throw std::runtime_error("Missing profile name after --profile");
+    if(!tc::profile_store_validate_name(profile))
+        throw std::runtime_error("Profile must contain only letters, digits, underscore or hyphen (<=48 chars)");
+    const auto dir=fs::path(profiles_base)/profile;
     for(const auto& path:{dir.parent_path(),dir,dir/"db",dir/"files",dir/"tdlib-salt.bin",dir/"session.lock"}) {
         const auto attributes=GetFileAttributesW(path.c_str());
         if(attributes!=INVALID_FILE_ATTRIBUTES && (attributes&FILE_ATTRIBUTE_REPARSE_POINT))
