@@ -57,3 +57,11 @@ add_executable(tc_secret_lifetime_test secret_lifetime_test.cpp)
 target_include_directories(tc_secret_lifetime_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_secret_lifetime_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_secret_lifetime_test COMMAND tc_secret_lifetime_test)
+
+# Offline P5 session-lifecycle regression: profile inspection states,
+# refuse-overwrite rules, salt round-trip and openability policy. Temp dirs
+# only, no network, no tdjson.
+add_executable(tc_session_profile_test session_profile_test.cpp)
+target_include_directories(tc_session_profile_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_session_profile_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_session_profile_test COMMAND tc_session_profile_test)
