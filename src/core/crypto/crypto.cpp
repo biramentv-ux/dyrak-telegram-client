@@ -118,4 +118,14 @@ bool decrypt_blob(const std::string& passphrase, const std::vector<uint8_t>& blo
         return true;
     } catch(const std::exception&) { return false; }
 }
+
+void forget(std::string& secret) {
+    if(!secret.empty()) OPENSSL_cleanse(secret.data(),secret.size());
+    secret.clear();
+}
+
+void forget(std::vector<uint8_t>& secret) {
+    if(!secret.empty()) OPENSSL_cleanse(secret.data(),secret.size());
+    secret.clear();
+}
 }

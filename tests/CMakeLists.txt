@@ -24,3 +24,11 @@ add_executable(tc_session_lifecycle_test session_lifecycle_test.cpp)
 target_include_directories(tc_session_lifecycle_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_session_lifecycle_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_session_lifecycle_test COMMAND tc_session_lifecycle_test)
+
+# P5.3: Secret buffer lifetime audit — verifies tc::forget() fully overwrites
+# secret payloads in place (heap and SSO) so plaintext never survives in
+# freed memory. Offline only; no real accounts, no network.
+add_executable(tc_secret_lifetime_test secret_lifetime_test.cpp)
+target_include_directories(tc_secret_lifetime_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_secret_lifetime_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_secret_lifetime_test COMMAND tc_secret_lifetime_test)

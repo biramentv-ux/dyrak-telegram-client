@@ -36,7 +36,17 @@ static std::string choice(const char* label, bool secret=false) {
     if(secret) std::cout << '\n';
     return s;
 }
-static void forget(std::string& s) { if(!s.empty()) OPENSSL_cleanse(s.data(),s.size()); s.clear(); }
+// P5.3: single source of truth — tc::forget() (OPENSSL_cleanse + clear).
+static void forget(std::string& s) { tc::forget(s); }
+// P5.3: overwrite every string leaf inside a JSON request after its dump
+// has been sent, so secret copies (api_hash, code, password, email, db key)
+// never survive in freed heap memory.
+static void erase_json_strings(J& j) {
+    for(auto& el : j) {
+        if(el.is_string()) tc::forget(el.get_ref<std::string&>());
+        else if(el.is_object() || el.is_array()) erase_json_strings(el);
+    }
+}
 static std::string field(const J& j,const char* key) {
     if(!j.contains(key)) return {};
     const auto& v=j.at(key);
@@ -89,6 +99,7 @@ public:
         auto raw=r.dump();
         td_json_client_send(h_,raw.c_str());
         forget(raw);
+        erase_json_strings(r);
         const auto until=Clock::now()+std::chrono::seconds(seconds);
         while(Clock::now()<until) {
             J out=receive(.2);

@@ -50,4 +50,12 @@ bool decrypt_blob(const std::string& passphrase,
                   const std::vector<uint8_t>& blob,
                   std::vector<uint8_t>& out);
 
+// P5.3 secret-buffer lifetime policy (docs/SECRET-HANDLING-POLICY.md).
+// Every secret string/byte buffer must pass through these exactly once,
+// immediately after its last use. The payload bytes are overwritten in
+// place with OPENSSL_cleanse before the container is cleared, so the
+// plaintext never survives in freed heap memory.
+void forget(std::string& secret);
+void forget(std::vector<uint8_t>& secret);
+
 }  // namespace tc
