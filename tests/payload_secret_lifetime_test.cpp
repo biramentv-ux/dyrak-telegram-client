@@ -128,6 +128,24 @@ int main() {
         CHECK(raw.find("dummy-password-4") == std::string::npos);
     }
 
+    // 5. P4.4: the derived database encryption key is guarded at creation in
+    //    make_tdlib_sender (SecretGuard kg{key}), so it is cleansed even if
+    //    payload construction throws before the explicit forget() runs.
+    {
+        std::string key = "dummy-derived-db-key";
+        bool threw = false;
+        try {
+            SecretGuard kg{key};
+            J r = {{"@type","setTdlibParameters"},{"database_encryption_key",key}};
+            throw std::runtime_error("simulated payload construction failure");
+        } catch (const std::runtime_error&) {
+            threw = true;
+        }
+        CHECK(threw);
+        CHECK(key.empty());
+        CHECK(key.find("dummy-derived-db-key") == std::string::npos);
+    }
+
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

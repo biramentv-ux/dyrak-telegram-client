@@ -181,6 +181,7 @@ static void login(Client& td,const fs::path& dir) {
                 throw std::runtime_error("Invalid Telegram API hash");
             auto pass=choice("Local database passphrase: ",true);
             auto key=db_key(dir,pass);
+            SecretGuard kg{key}; // P4.4: derived DB key is wiped even if payload build throws
             r={{"@type","setTdlibParameters"},{"database_directory",utf8_path(dir/"db")},
                {"files_directory",utf8_path(dir/"files")},{"database_encryption_key",key},{"api_id",num},{"api_hash",hash},
                {"use_test_dc",false},{"use_file_database",true},{"use_chat_info_database",true},
