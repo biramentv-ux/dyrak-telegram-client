@@ -66,6 +66,23 @@ public:
         const auto* v=td_json_client_receive(h_,s);
         return v ? J::parse(v,nullptr,false) : J{};
     }
+    
+    // P5.2: Safe logout with explicit operator confirmation
+    void logout(bool interactive=true) {
+        if(interactive) {
+            std::cout << "\n⚠️  WARNING: This will log out from Telegram and invalidate the session.\n";
+            std::cout << "   All local data will remain, but you will need to log in again.\n";
+            std::cout << "Type 'LOGOUT' to confirm, or anything else to cancel: " << std::flush;
+            std::string confirm;
+            std::getline(std::cin, confirm);
+            if(confirm != "LOGOUT") {
+                std::cout << "Logout cancelled.\n";
+                return;
+            }
+        }
+        call({{"@type","logOut"}},10);
+        std::cout << "Logged out successfully.\n";
+    }
     J call(J r, int seconds=20, bool tolerate_error=false) {
         const auto id=std::to_string(++serial_);
         r["@extra"]=id;
@@ -268,6 +285,19 @@ int main(int argc,char** argv) try {
         }
         std::cout<<(done?"TDLib confirmed the send.\n":"Message still unconfirmed; do not retry automatically.\n");
     }
+    
+    // P5.2: Offer logout with confirmation before final close
+    std::cout << "\nSession complete. Would you like to log out from Telegram?\n";
+    std::cout << "Note: Your local profile and messages will remain on disk.\n";
+    std::cout << "Enter 'yes' to log out, or press Enter to keep the session active: ";
+    std::string logout_choice;
+    std::getline(std::cin, logout_choice);
+    if(logout_choice == "yes" || logout_choice == "YES") {
+        td.logout(true);
+    } else {
+        std::cout << "Session kept active. Closing client connection.\n";
+    }
+    
     td.close();
     return 0;
 } catch(const std::exception& e) {

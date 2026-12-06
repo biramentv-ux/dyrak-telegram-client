@@ -17,3 +17,10 @@ add_executable(tc_auth_state_machine_test auth_state_machine_test.cpp)
 target_include_directories(tc_auth_state_machine_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_auth_state_machine_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_auth_state_machine_test COMMAND tc_auth_state_machine_test)
+
+# P5.2: Session lifecycle regression tests — logout confirmation, safe close,
+# profile persistence. No network, no real accounts.
+add_executable(tc_session_lifecycle_test session_lifecycle_test.cpp)
+target_include_directories(tc_session_lifecycle_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_session_lifecycle_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_session_lifecycle_test COMMAND tc_session_lifecycle_test)
