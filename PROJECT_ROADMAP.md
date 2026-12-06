@@ -1,5 +1,5 @@
 # Telegram Client — пълен roadmap до финализиране
-## Инструкции за автоматично executиране на етапи
+## Инструкции за автоматично изпълнение на етапи
 
 **Последен завършен етап:** P5.2 (2026-12-06, commit 9c2ccc1)  
 **Следващ етап:** P5.3 — Secret buffer lifetime audit
@@ -12,7 +12,7 @@
 След всеки завършен етап:
 1. Компилация + CTest (всички тестове трябва да минат)
 2. Git commit с message: `P<номер>: <кратко описание>`
-3. Запис на SHA в таб Thoughputlog
+3. Запис на SHA в лога
 4. Автоматично започване на следващия етап
 
 **Критично:** Всеки етап трябва да е самодостатъчен и да не блокира следващия.
@@ -22,7 +22,7 @@
 ## FAZA 0 — Account + single private chat (TDLib)
 **Статус:** ✅ Завършена (P0–P5.2)
 
-### Zавършени подетапи:
+### Завършени подетапи:
 - ✅ P0: TDLib static library + dependencies
 - ✅ P1: Core architecture (C++17, OpenSSL)
 - ✅ P2: Crypto module (Argon2id, encrypt/decrypt)
@@ -69,7 +69,7 @@
 
 **Критерии за приемане:**
 - Lock file съдържа PID + timestamp
-- Stale lock се automática почиства след timeout
+- Stale lock се почиства автоматично след timeout
 - Тест `tc_session_profile_test` минава
 
 **Време:** 45–60 мин  
@@ -102,11 +102,11 @@
 **Задачи:**
 1. Real-time message updates (polling loop)
 2. Message status tracking (sent → server_accept)
-3. Offline queue за出不去的消息
+3. Offline queue за неизпратени съобщения
 4. Retry logic за failed sends
 
 **Критерии за приемане:**
-- Приемо на съобщения в real-time
+- Приемане на съобщения в real-time
 - Status updates се показват коректно
 - Offline messages се изпращат при reconnect
 
@@ -121,12 +121,12 @@
 **Задачи:**
 1. Color output (ако терминала поддържа)
 2. Progress indicators
-3. Error messages с по-добра контекст
+3. Error messages с по-добр контекст
 4. Help команда
 
 **Критерии за приемане:**
 - CLI е четим и интуитивен
-- Грешки са ясни и helpful
+- Грешки са ясни и полезни
 - Help система работи
 
 **Време:** 45 мин  
@@ -254,7 +254,7 @@
 
 **Критерии за приемане:**
 - Memory usage < 100MB baseline
-- Startup time < 3 sekundy
+- Startup time < 3 секунди
 - Network usage оптимизиран
 
 **Време:** 90 мин  
@@ -360,7 +360,12 @@
    - Следващият е P<номер+1>
    - Вземи описанието от този файл
 
-3. **
+3. **Провери базовото състояние:**
+   ```bash
+   cmake --build build && ctest --test-dir build --output-on-failure
+   # Очаква: всички тестове PASS
+   ```
+
 4. **Изпълни етапа:**
    - Чети описанието на етапа
    - Изпълни задачата
@@ -386,8 +391,8 @@
 1. **Всеки етап трябва да минава всички тестове** преди commit
 2. **Никой secret не трябва да остане в кода** или логовете
 3. **Никой push не трябва да се прави** без явно разрешение
-4. **Всеки commit трябва да е атомичен** (един логически промен)
-5. **Ако тест falle, FIX-ledwa BEFORE progress**
+4. **Всеки commit трябва да е атомичен** (един логически commit — един stage/етап)
+5. **Ако тест фалне, поправи го ПРЕДИ да продължиш напред**
 
 ---
 
