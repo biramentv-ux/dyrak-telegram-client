@@ -12,6 +12,7 @@ add_library(tc_core STATIC
   src/core/account/account.cpp
   src/core/profile/profile_lock.cpp
   src/core/profile/profile_store.cpp
+  src/core/messages/message_inbox.cpp
   src/core/crypto/crypto.cpp
   src/core/cache/cache.cpp
   src/core/sync/sync_policy.cpp

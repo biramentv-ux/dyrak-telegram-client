@@ -33,6 +33,15 @@ target_include_directories(tc_profile_lock_test PRIVATE ${CMAKE_SOURCE_DIR}/src/
 target_link_libraries(tc_profile_lock_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_profile_lock_test COMMAND tc_profile_lock_test)
 
+# P6: Message sending/receiving improvements — real-time update parsing
+# (updateNewMessage / updateMessageSendSucceeded / updateMessageSendFailed),
+# idempotent inbox, offline outbox queue with FIFO flush and failure
+# re-queue. Offline only; no TDLib, no network.
+add_executable(tc_message_inbox_test message_inbox_test.cpp)
+target_include_directories(tc_message_inbox_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_message_inbox_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_message_inbox_test COMMAND tc_message_inbox_test)
+
 # P5.5: Multi-account support (basic) — profile store validation, listing,
 # per-profile isolation (salt + db) and single-profile deletion. Offline only;
 # temp directories, no real profiles, no accounts, no network.
