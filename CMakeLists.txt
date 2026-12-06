@@ -8,6 +8,8 @@ find_package(nlohmann_json CONFIG REQUIRED)
 add_library(tc_core STATIC
   src/core/core.cpp
   src/core/auth/auth_flow.cpp
+  src/core/auth/update_pump.cpp
+  src/core/auth/tdlib_auth_adapter.cpp
   src/core/transport/transport_factory.cpp
   src/core/transport/td_transport.cpp
   src/core/transport/raw_mtproto_transport.cpp
