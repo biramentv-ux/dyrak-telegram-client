@@ -65,8 +65,10 @@ static void test_source_delegation() {
     CHECK(src.find("tc::session_profile::read_salt(") != std::string::npos);
     // Inline salt generation must be gone from phase0.
     CHECK(src.find("tc::random_salt(") == std::string::npos);
-    // The salt file name survives only in main()'s reparse-point guard list.
-    CHECK(count_occurrences(src, "\"tdlib-salt.bin\"") == 1);
+    // The salt file name appears only in (a) main()'s reparse-point guard
+    // list and (b) the P5.5 --list-profiles status probe — both read-only
+    // existence checks, never salt generation or inline writes.
+    CHECK(count_occurrences(src, "\"tdlib-salt.bin\"") == 2);
     // Phase0 console/error behaviour pinned verbatim.
     CHECK(src.find("Repeat new database passphrase: ") != std::string::npos);
     CHECK(src.find("Passphrases do not match") != std::string::npos);
