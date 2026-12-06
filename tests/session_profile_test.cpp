@@ -234,6 +234,44 @@ int main() {
         CHECK(!handle.handle_valid());   // terminal after destroy
     }
 
+    // 9. P13 SecretGuard coverage audit on the call() error path (offline
+    //    source pin): the serialised request payload must be wrapped in a
+    //    SecretGuard BEFORE td_json_client_send(), so the wipe runs even when
+    //    receive() or the error/timeout throws unwind the frame. The guard
+    //    itself must be non-copyable and wipe via forget(). No network, no
+    //    tdjson, no credentials.
+    {
+        const fs::path phase0_main = PHASE0_MAIN_PATH;
+        std::ifstream main_src(phase0_main);
+        CHECK(main_src.is_open());
+        const std::string src((std::istreambuf_iterator<char>(main_src)),
+                              std::istreambuf_iterator<char>());
+        // SecretGuard wipes on destruction and cannot be copied.
+        const auto guard_pos = src.find("struct SecretGuard {");
+        CHECK(guard_pos != std::string::npos);
+        CHECK(src.find("~SecretGuard(){ forget(s); }", guard_pos) != std::string::npos);
+        CHECK(src.find("SecretGuard(const SecretGuard&)=delete;", guard_pos) != std::string::npos);
+        // call() wraps the serialised payload in a guard before sending.
+        const auto call_pos = src.find("J call(J r");
+        CHECK(call_pos != std::string::npos);
+        const auto dump_pos = src.find("auto raw=r.dump();", call_pos);
+        const auto guard_use_pos = src.find("SecretGuard raw_guard{raw};", call_pos);
+        const auto send_pos = src.find("td_json_client_send(h_,raw.c_str());", call_pos);
+        CHECK(dump_pos != std::string::npos);
+        CHECK(guard_use_pos != std::string::npos);
+        CHECK(send_pos != std::string::npos);
+        CHECK(dump_pos < guard_use_pos);   // guard wraps the payload itself
+        CHECK(guard_use_pos < send_pos);   // guard is alive across send/receive
+        // The error and timeout throws inside call() happen after the guard is
+        // in scope, so unwinding always cleanses the payload.
+        const auto err_pos = src.find("TDLib error code", call_pos);
+        const auto timeout_pos = src.find("TDLib response timed out", call_pos);
+        CHECK(err_pos != std::string::npos);
+        CHECK(timeout_pos != std::string::npos);
+        CHECK(guard_use_pos < err_pos);
+        CHECK(guard_use_pos < timeout_pos);
+    }
+
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
