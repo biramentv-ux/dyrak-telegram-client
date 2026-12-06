@@ -10,6 +10,7 @@
 // only). Temp-dir-free; everything is in-memory.
 #include "transport/td_transport.hpp"
 #include "transport/transport_handle.hpp"
+#include "auth/update_pump.hpp"
 
 #include <cstdio>
 #include <string>
@@ -18,6 +19,8 @@ static int g_checks = 0;
 static int g_failures = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_failures; \
     std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+#define CHECK_EQ(a, b) do { ++g_checks; if (!((a) == (b))) { ++g_failures; \
+    std::printf("FAIL %s:%d: %s != %s\n", __FILE__, __LINE__, #a, #b); } } while (0)
 
 using tc::AuthState;
 using tc::TransportHandleState;
@@ -160,6 +163,71 @@ int main() {
         CHECK(!td.open_session());
         CHECK(!td.session_open());
         CHECK(td.diagnostics(nullptr) == "tdlib:session-not-open");
+    }
+
+    // 9. P17 reconnect regression: connection loss and restore across the
+    // transport boundary. A mid-auth connection drop must not lose queued
+    // updates (the pump holds the pending event), a destroyed handle is never
+    // reused after a reconnect attempt, and cleanup (pump reset + policy
+    // close/destroy) leaves nothing behind.
+    {
+        tc::TransportHandlePolicy policy;
+        tc::UpdatePump pump;
+        auto state = AuthState::WaitPhoneNumber;
+
+        // Connection loss while a state update is queued: the pending event
+        // survives; only the connection state flips to waiting.
+        pump.push("updateAuthorizationState", "authorizationStateWaitCode");
+        CHECK_EQ(pump.connection_state(), std::string(""));
+        pump.push("updateConnectionState", "waiting-for-network");
+        CHECK(pump.connection_waiting());
+        CHECK_EQ(pump.pending(), std::string("authorizationStateWaitCode"));
+        // Connection restore: still offline-safe — the queued event is intact.
+        pump.push("updateConnectionState", "online");
+        CHECK(!pump.connection_waiting());
+        auto [s1, ok1] = pump.next_state(state);
+        CHECK(ok1);  // queued update was never lost across the drop
+        CHECK_EQ(s1, std::string("authorizationStateWaitCode"));
+        state = tc::auth_state_from_tdlib(s1);
+
+        // A reconnect burst during outage coalesces to the latest state and
+        // the flow adopts exactly one transition after restore.
+        pump.push("updateConnectionState", "waiting-for-data");
+        pump.push("updateAuthorizationState", "authorizationStateReady");
+        pump.push("updateAuthorizationState", "authorizationStateReady");  // dup
+        pump.push("updateConnectionState", "online");
+        auto [s2, ok2] = pump.next_state(state);
+        CHECK(ok2);
+        CHECK_EQ(s2, std::string("authorizationStateReady"));
+
+        // Cleanup while a stale event sits queued: reset drops it entirely.
+        pump.push("updateAuthorizationState", "authorizationStateClosing");
+        CHECK(!pump.pending().empty());
+        pump.reset();
+        CHECK(pump.pending().empty());
+        CHECK(pump.connection_state().empty());
+        auto [s3, ok3] = pump.next_state(state);
+        CHECK(!ok3);  // nothing to adopt after cleanup
+
+        // Destroyed handle is never reused — even when a reconnect is
+        // attempted afterwards: every post-destroy transition is refused and
+        // no queued update can revive it (policy is independent of the pump).
+        CHECK(policy.open());
+        CHECK(policy.close());
+        CHECK(policy.destroy());
+        CHECK(policy.state() == TransportHandleState::Destroyed);
+        CHECK(!policy.handle_valid());
+        CHECK(!policy.open());    // reconnect on a destroyed handle: refused
+        CHECK(!policy.close());
+        CHECK(!policy.destroy());
+        policy.reset();           // cannot resurrect a destroyed handle
+        CHECK(policy.state() == TransportHandleState::Destroyed);
+        CHECK(!policy.handle_valid());
+        // A FRESH policy re-enables a clean lifecycle; the old destroyed one
+        // stays destroyed (single ownership: one handle, one fate).
+        tc::TransportHandlePolicy fresh;
+        CHECK(fresh.open());
+        CHECK(fresh.handle_valid());
     }
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
