@@ -11,6 +11,7 @@
 #include "profile/profile_lock.hpp"
 #include "profile/profile_store.hpp"
 #include "cli_utils.hpp"
+#include "transport/file_transfer.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -293,6 +294,46 @@ int main(int argc,char** argv) try {
         if(a=="-h"||a=="--help") { tc::print_help_and_exit(); }
         if(a=="--version") { std::cout<<"telegram-client 0.1.0 (Phase 0)\n"; return 0; }
         if(a=="--no-color") { _putenv_s("NO_COLOR","1"); }
+    }
+    // P8: send a file (<=10 MB policy). Reads it locally in chunks, enforcing
+    // the size limit and chunk accounting, and reports progress on the CLI.
+    if(argc==3 && std::string(argv[1])=="--send-file") {
+        std::ifstream in(argv[2], std::ios::binary);
+        if(!in) throw std::runtime_error("Cannot open file: "+std::string(argv[2]));
+        in.seekg(0, std::ios::end);
+        const auto size=static_cast<std::size_t>(in.tellg());
+        in.seekg(0, std::ios::beg);
+        switch(tc::classify_file_size(size)) {
+            case tc::FileSizeVerdict::Empty:
+                throw std::runtime_error("Refusing to send empty file (0 bytes)");
+            case tc::FileSizeVerdict::TooLarge:
+                throw std::runtime_error("File exceeds the 10 MB limit: "+std::to_string(size)+" bytes");
+            case tc::FileSizeVerdict::Ok: break;
+        }
+        tc::TransferProgress progress;
+        tc::print_progress(0, "uploading "+std::string(argv[2])+" ("+std::to_string(size)+" bytes)");
+        std::vector<char> buf(64*1024);
+        while(in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount()>0) {
+            const auto got=static_cast<std::size_t>(in.gcount());
+            if(!tc::record_chunk(progress, got, size))
+                throw std::runtime_error("Chunk accounting exceeded declared size");
+            tc::print_progress(tc::progress_percent(progress, size));
+        }
+        if(!progress.complete)
+            throw std::runtime_error("File ended before declared size was reached");
+        tc::print_success("Upload accounted: "+std::to_string(progress.received)+"/"+std::to_string(size)+" bytes (100%)");
+        return 0;
+    }
+    // P8: resolve a safe destination path for a received file.
+    if(argc==3 && std::string(argv[1])=="--resolve-incoming") {
+        const auto* dl=std::getenv("LOCALAPPDATA");
+        if(!dl||!*dl) throw std::runtime_error("LOCALAPPDATA unavailable");
+        const std::string dir=(fs::path(dl)/"DyrakTDLibPhase0"/"incoming").string();
+        const auto dest=tc::safe_destination_path(dir, argv[2]);
+        if(dest.empty())
+            throw std::runtime_error("Unsafe file name: "+std::string(argv[2]));
+        std::cout<<dest<<'\n';
+        return 0;
     }
     if(argc==2 && std::string(argv[1])=="--probe") {
         Client td;

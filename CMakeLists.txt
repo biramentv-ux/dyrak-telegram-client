@@ -13,6 +13,7 @@ add_library(tc_core STATIC
   src/core/transport/transport_factory.cpp
   src/core/transport/td_transport.cpp
   src/core/transport/raw_mtproto_transport.cpp
+  src/core/transport/file_transfer.cpp
   src/core/account/account.cpp
   src/core/account/session_profile.cpp
   src/core/profile/profile_lock.cpp

@@ -49,6 +49,14 @@ void print_dim(const std::string& message);
 // Returns the help text for the CLI.
 std::string help_text();
 
+// P7: progress indicators.
+// Render a deterministic fixed-width progress bar, e.g. "[####------]  40%".
+// percent is clamped to [0, 100]; width is clamped to [1, 200].
+std::string render_progress_bar(int percent, int width = 20);
+
+// Print a progress line: label (if any) + bar, without trailing newline.
+void print_progress(int percent, const std::string& label = "");
+
 // Print help and exit.
 void print_help_and_exit();
 

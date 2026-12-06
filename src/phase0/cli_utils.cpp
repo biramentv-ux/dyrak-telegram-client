@@ -1,6 +1,7 @@
 // P7: CLI utilities implementation.
 #include "cli_utils.hpp"
 
+#include <cstdio>
 #include <cstdlib>
 #include <windows.h>
 
@@ -95,6 +96,31 @@ EXAMPLES:
 
 For more information, see the README.md file.
 )";
+}
+
+// P7: progress indicators — pure logic, no terminal dependency.
+std::string render_progress_bar(int percent, int width) {
+    if (width < 1) width = 1;
+    if (width > 200) width = 200;
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    const int filled = (width * percent + 50) / 100;  // rounded
+    std::string bar;
+    bar.reserve(static_cast<size_t>(width) + 16);
+    bar += '[';
+    bar.append(static_cast<size_t>(filled), '#');
+    bar.append(static_cast<size_t>(width - filled), '-');
+    bar += ']';
+    char pct[8];
+    std::snprintf(pct, sizeof(pct), " %3d%%", percent);
+    bar += pct;
+    return bar;
+}
+
+void print_progress(int percent, const std::string& label) {
+    std::cout << render_progress_bar(percent);
+    if (!label.empty()) std::cout << ' ' << label;
+    std::cout << std::endl;
 }
 
 void print_help_and_exit() {
