@@ -20,6 +20,10 @@
 #include <string>
 #include <vector>
 
+#ifndef PHASE0_MAIN_PATH
+#error "PHASE0_MAIN_PATH must be defined by CMake (path to src/phase0/main.cpp)"
+#endif
+
 namespace fs = std::filesystem;
 using namespace tc::session_profile;
 
@@ -148,6 +152,46 @@ int main() {
         const fs::path broken = make_temp_profile("tc-session-transport-broken");
         fs::create_directories(broken / kDbDirName);
         CHECK_THROWS(validate_openable_for_transport(broken, fresh));
+
+        // P11.2 phase0 wiring pin (source-level, offline): phase0/main.cpp
+        // must bind the profile through this guard against the live Client
+        // session BEFORE login(), and must refuse a closed/destroyed session
+        // before any profile operation.
+        const fs::path phase0_main = PHASE0_MAIN_PATH;
+        std::ifstream main_src(phase0_main);
+        CHECK(main_src.is_open());
+        const std::string src((std::istreambuf_iterator<char>(main_src)),
+                              std::istreambuf_iterator<char>());
+        const auto pin_pos = src.find("validate_openable_for_transport(dir, td.policy_)");
+        const auto login_pos = src.find("login(td,dir)");
+        CHECK(pin_pos != std::string::npos);   // guard is wired in phase0
+        CHECK(login_pos != std::string::npos);
+        CHECK(pin_pos < login_pos);            // guard runs BEFORE the profile is used
+        CHECK(src.find("session_open()") != std::string::npos);  // closed/destroyed refused
+        CHECK(src.find("TDLib session closed") != std::string::npos);  // use-after-close guard
+        CHECK(src.find("tc::TransportHandlePolicy policy_") != std::string::npos);
+    }
+
+    // 7. P11.2 no partial side effects on a refused binding: a closed handle
+    //    must leave the profile byte-for-byte untouched (no salt written,
+    //    no db/files dirs created).
+    {
+        const fs::path dir = make_temp_profile("tc-session-refused");
+        create_profile(dir);
+        const auto salt_before = read_salt(dir);
+        tc::TransportHandlePolicy handle;  // Closed: binding must refuse
+        bool threw = false;
+        try { validate_openable_for_transport(dir, handle); } catch (const std::runtime_error&) { threw = true; }
+        CHECK(threw);
+        CHECK(inspect(dir) == "ok");                 // profile still valid
+        CHECK(fs::is_directory(dir / kDbDirName));
+        CHECK(fs::is_directory(dir / kFilesDirName));
+        CHECK(read_salt(dir) == salt_before);        // salt untouched
+        const fs::path empty = make_temp_profile("tc-session-refused-empty");
+        CHECK_THROWS(validate_openable_for_transport(empty, handle));  // empty profile, closed handle
+        CHECK(inspect(empty) == "empty");           // nothing created by the refusal
+        CHECK(!fs::exists(empty / kSaltFileName));
+        CHECK(!fs::exists(empty / kDbDirName));
     }
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

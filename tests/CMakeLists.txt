@@ -63,6 +63,8 @@ add_test(NAME tc_secret_lifetime_test COMMAND tc_secret_lifetime_test)
 # only, no network, no tdjson.
 add_executable(tc_session_profile_test session_profile_test.cpp)
 target_include_directories(tc_session_profile_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_compile_definitions(tc_session_profile_test PRIVATE
+  PHASE0_MAIN_PATH="${CMAKE_SOURCE_DIR}/src/phase0/main.cpp")
 target_link_libraries(tc_session_profile_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_session_profile_test COMMAND tc_session_profile_test)
 
