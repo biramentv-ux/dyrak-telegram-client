@@ -12,6 +12,7 @@
 #include "account/account.hpp"
 #include "crypto/crypto.hpp"
 #include "cache/cache.hpp"
+#include "profile/profile_lock.hpp"
 #include "sync/sync_policy.hpp"
 #include "plugins/hook.hpp"
 #include "plugins/plugin.hpp"

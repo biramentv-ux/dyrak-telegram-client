@@ -10,6 +10,7 @@ add_library(tc_core STATIC
   src/core/transport/td_transport.cpp
   src/core/transport/raw_mtproto_transport.cpp
   src/core/account/account.cpp
+  src/core/profile/profile_lock.cpp
   src/core/crypto/crypto.cpp
   src/core/cache/cache.cpp
   src/core/sync/sync_policy.cpp

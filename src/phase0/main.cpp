@@ -4,6 +4,7 @@
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include "crypto/crypto.hpp"
+#include "profile/profile_lock.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -237,12 +238,15 @@ int main(int argc,char** argv) try {
             throw std::runtime_error("Profile must not use a junction or symlink");
     }
     fs::create_directories(dir);
-    struct ProfileLock {
-        HANDLE handle;
-        ~ProfileLock(){if(handle!=INVALID_HANDLE_VALUE) CloseHandle(handle);}
-    } lock{CreateFileW((dir/"session.lock").c_str(),GENERIC_READ | GENERIC_WRITE,0,nullptr,
-                       OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,nullptr)};
-    if(lock.handle==INVALID_HANDLE_VALUE) throw std::runtime_error("Profile is already in use or unavailable");
+    // P5.4: PID+timestamp lock file with stale-lock cleanup and bounded timeout.
+    // Held for the entire CLI lifetime; released by the destructor on exit.
+    tc::ProfileLock profile_lock;
+    const auto lock_status=profile_lock.acquire(dir.string(),std::chrono::seconds(10));
+    if(lock_status!=tc::ProfileLockStatus::Acquired) {
+        if(lock_status==tc::ProfileLockStatus::Busy)
+            throw std::runtime_error("Profile is already in use by another running client");
+        throw std::runtime_error("Profile lock is unavailable (I/O error)");
+    }
     std::cout<<"Local TDLib login. Never post credentials in chat.\n";
     Client td;
     login(td,dir);

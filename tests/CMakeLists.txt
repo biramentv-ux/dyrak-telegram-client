@@ -25,6 +25,14 @@ target_include_directories(tc_session_lifecycle_test PRIVATE ${CMAKE_SOURCE_DIR}
 target_link_libraries(tc_session_lifecycle_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_session_lifecycle_test COMMAND tc_session_lifecycle_test)
 
+# P5.4: Profile lock file improvements — PID + timestamp payload, stale lock
+# cleanup (dead PID / aged timestamp), bounded acquisition timeout. Offline
+# only; temp directories, no real profiles, no accounts, no network.
+add_executable(tc_profile_lock_test profile_lock_test.cpp)
+target_include_directories(tc_profile_lock_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_profile_lock_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_profile_lock_test COMMAND tc_profile_lock_test)
+
 # P5.3: Secret buffer lifetime audit — verifies tc::forget() fully overwrites
 # secret payloads in place (heap and SSO) so plaintext never survives in
 # freed memory. Offline only; no real accounts, no network.
