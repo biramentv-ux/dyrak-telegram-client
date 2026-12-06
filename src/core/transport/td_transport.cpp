@@ -66,6 +66,29 @@ bool TdTransport::is_connected(TdHandle account) {
     return false;
 }
 
+void TdTransport::submit(const std::string& request_type) {
+    // Offline scripted backend: mirrors the exact request names the real
+    // Phase 0 login flow uses (src/phase0/main.cpp), but never touches tdjson
+    // or the network. Unknown requests put the machine in Error.
+    switch (state_) {
+    case AuthState::WaitTdlibParameters:
+        if (request_type == "setTdlibParameters") state_ = AuthState::WaitPhoneNumber;
+        else state_ = AuthState::Error;
+        break;
+    case AuthState::WaitPhoneNumber:
+        if (request_type == "setAuthenticationPhoneNumber") state_ = AuthState::WaitCode;
+        else state_ = AuthState::Error;
+        break;
+    case AuthState::WaitCode:
+        if (request_type == "checkAuthenticationCode") state_ = AuthState::Ready;
+        else state_ = AuthState::Error;
+        break;
+    case AuthState::Ready:
+    case AuthState::Error:
+        break;  // terminal states stay terminal
+    }
+}
+
 std::string TdTransport::diagnostics(TdHandle account) const {
     // "tdlib:<device_model>/<storage_dir>"
     (void)account;

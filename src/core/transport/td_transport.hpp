@@ -4,6 +4,16 @@
 
 namespace tc {
 
+// Auth-authorization states, mirroring TDLib's authorizationState* set
+// (MVP-001 §3.2). The core only ever reports these strings; TDLib stays hidden.
+enum class AuthState {
+    WaitTdlibParameters,
+    WaitPhoneNumber,
+    WaitCode,
+    Ready,
+    Error,
+};
+
 // Opaque TDLib handle. Never exposed to the interface/native layer.
 class TdTransport final : public Transport {
 public:
@@ -31,6 +41,14 @@ public:
     bool is_connected(TdHandle account) override;
     std::string diagnostics(TdHandle account) const override;
 
+    // Offline auth state machine. `submit` is the core-side wrapper around the
+    // Phase 0 request sequence (setTdlibParameters / setAuthenticationPhoneNumber /
+    // checkAuthenticationCode). `state` reports the current authorization state.
+    // No network, no tdjson, no real account: a scripted backend drives the
+    // transitions so the whole flow is testable offline.
+    AuthState state() const { return state_; }
+    void submit(const std::string& request_type);
+
 private:
     // Opaque TDLib handle owned by this transport for this account.
     TdHandle account_handle_ = nullptr;
@@ -38,6 +56,7 @@ private:
     std::string storage_dir_;
     std::string device_model_;
     std::string language_code_;
+    AuthState state_ = AuthState::WaitTdlibParameters;
 };
 
 }  // namespace tc
