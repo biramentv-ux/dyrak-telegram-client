@@ -85,3 +85,15 @@ add_executable(tc_update_pump_test update_pump_test.cpp)
 target_include_directories(tc_update_pump_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_update_pump_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_update_pump_test COMMAND tc_update_pump_test)
+
+# Offline P7 wiring pin: src/phase0/main.cpp must feed every raw update
+# through tc::UpdatePump (call() response loop + changed_state() wait loop),
+# consume the coalesced pending event, and keep pre-P7 console behaviour
+# verbatim. Static source checks plus a scripted fake-TDLib simulation of the
+# changed_state() loop. No network, no tdjson.
+add_executable(tc_phase0_pump_wiring_test phase0_pump_wiring_test.cpp)
+target_compile_definitions(tc_phase0_pump_wiring_test PRIVATE
+  PHASE0_MAIN_PATH="${CMAKE_SOURCE_DIR}/src/phase0/main.cpp")
+target_include_directories(tc_phase0_pump_wiring_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_phase0_pump_wiring_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_phase0_pump_wiring_test COMMAND tc_phase0_pump_wiring_test)
