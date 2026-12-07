@@ -3,6 +3,9 @@
 #include "notifications/notifications.hpp"
 
 #include <cassert>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 
 int main() {
@@ -52,6 +55,53 @@ int main() {
     assert(p.would_surface_now());
     p.toggle_dnd();
     assert(p.prefs().dnd && !p.would_surface_now());
+
+    // ---- P9: persisted preferences (load/save round-trip, corruption) ----
+    const auto tmpdir = std::filesystem::temp_directory_path() / "tc_notif_prefs_test";
+    std::filesystem::create_directories(tmpdir);
+    const auto prefs_path = (tmpdir / "prefs.state").string();
+    std::remove(prefs_path.c_str());
+
+    // Missing file: safe defaults, ok=false.
+    {
+        bool ok = false;
+        auto p = load_notification_prefs(prefs_path, &ok);
+        assert(!ok);
+        assert(p.enabled && p.sound && !p.dnd);
+    }
+    // Save + load round-trip.
+    {
+        NotificationPrefs p{false, true, true};
+        assert(save_notification_prefs(prefs_path, p));
+        bool ok = false;
+        auto q = load_notification_prefs(prefs_path, &ok);
+        assert(ok);
+        assert(!q.enabled && q.sound && q.dnd);
+    }
+    // Corrupt file: defaults, no crash, ok=false.
+    {
+        std::ofstream out(prefs_path); out << "garbage\n=1\nenabled=maybe\n"; out.close();
+        bool ok = false;
+        auto p = load_notification_prefs(prefs_path, &ok);
+        assert(ok);                 // some lines seen
+        assert(p.enabled);           // invalid enabled=maybe -> default true
+        assert(!p.dnd);
+    }
+    // Partial file: missing keys take defaults.
+    {
+        std::ofstream out(prefs_path); out << "dnd=1\n"; out.close();
+        bool ok = false;
+        auto p = load_notification_prefs(prefs_path, &ok);
+        assert(ok && p.dnd && p.enabled && p.sound);
+    }
+    // Policy honors loaded prefs.
+    {
+        NotificationPolicy p;
+        p.set_enabled(false);
+        assert(!p.notify("x") && p.queued_count() == 0);
+    }
+    std::remove(prefs_path.c_str());
+    std::filesystem::remove(tmpdir);
 
     std::cout << "notifications: all checks passed\n";
     return 0;

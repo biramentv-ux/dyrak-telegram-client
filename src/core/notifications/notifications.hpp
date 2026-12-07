@@ -30,6 +30,12 @@ struct NotificationPrefs {
     bool dnd = false;       // do-not-disturb mode
 };
 
+// P9: persisted preferences stored as a tiny key=value file (enabled, sound,
+// dnd). load_notification_prefs() never fails: a missing, unreadable or
+// corrupt file falls back to safe defaults (enabled=true, sound=true,
+// dnd=false), so a corrupted state file can never lock notifications out
+// permanently or crash the client at startup.
+
 // Pure policy object owned by the caller.
 class NotificationPolicy {
 public:
@@ -61,5 +67,14 @@ private:
     NotificationPrefs prefs_;
     std::deque<std::string> deferred_;
 };
+
+// Load preferences from `path`. Returns the stored prefs, or defaults when
+// the file is missing, unreadable or corrupt. `ok` (when non-null) reports
+// whether a valid file was actually found.
+NotificationPrefs load_notification_prefs(const std::string& path, bool* ok = nullptr);
+
+// Atomically store `prefs` at `path` (temp file + rename). Returns false on
+// I/O error; the previous file is never left half-written.
+bool save_notification_prefs(const std::string& path, const NotificationPrefs& prefs);
 
 }  // namespace tc

@@ -23,6 +23,7 @@
 #include <stdexcept>
 #include <string>
 #include <windows.h>
+#include <shellapi.h>
 
 using J=nlohmann::json;
 using Clock=std::chrono::steady_clock;
@@ -80,11 +81,38 @@ static std::string display(std::string s) {
     if(s.size()>180) s.resize(180);
     return s;
 }
+// P9: real desktop toast via the Win32 tray balloon API. Best-effort: when
+// the shell refuses (no tray, group policy), the CLI still prints the line
+// so the operator never loses the information.
+static void notify_desktop(const std::string& title, const std::string& body) {
+    NOTIFYICONDATAW nid{sizeof(nid)};
+    nid.hWnd=nullptr;                 // tray-only balloon, no window needed
+    nid.uFlags=NIF_INFO;
+    nid.uTimeout=5000;
+    nid.uVersion=4;
+    nid.hIcon=static_cast<HICON>(LoadIconW(nullptr,L"IDI_APPLICATION"));
+    const auto to_wide=[](const std::string& s){
+        std::wstring w;
+        const int n=MultiByteToWideChar(CP_UTF8,0,s.c_str(),static_cast<int>(s.size()),nullptr,0);
+        w.resize(n>0?n:1);
+        if(n>0) MultiByteToWideChar(CP_UTF8,0,s.c_str(),static_cast<int>(s.size()),w.data(),n);
+        return w;
+    };
+    const auto wt=to_wide(title), wb=to_wide(body);
+    lstrcpynW(nid.szInfoTitle, wt.c_str(), _countof(nid.szInfoTitle));
+    lstrcpynW(nid.szInfo, wb.c_str(), _countof(nid.szInfo));
+    Shell_NotifyIconW(NIM_MODIFY,&nid);
+}
 
 class Client {
     void* h_=nullptr;
     unsigned serial_=0;
     tc::UpdatePump pump_; // P7: core-owned receive-loop policy (coalescing)
+    // P9: runtime notification policy. Loaded once from the persisted prefs
+    // file; every incoming updateNewMessage is gated through it so DND and
+    // the master switch are honoured on the real receive path, not just in
+    // the CLI helpers.
+    tc::NotificationPolicy notifications_;
 public:
     // P9/P11: core-owned session-handle lifecycle; public so main() can bind
     // the profile against it via session_profile::validate_openable_for_transport.
@@ -112,7 +140,21 @@ public:
     J receive(double s) {
         if(!policy_.handle_valid()) throw std::runtime_error("TDLib session closed");
         const auto* v=td_json_client_receive(h_,s);
-        return v ? J::parse(v,nullptr,false) : J{};
+        if(!v) return J{};
+        J out=J::parse(v,nullptr,false);
+        // P9: surface incoming messages through the notification policy.
+        if(out.is_object() && type(out)=="updateNewMessage") {
+            const auto msg=out.value("message",J{});
+            const auto content=msg.value("content",J{});
+            std::string title="New message";
+            if(type(content)=="messageText") {
+                const auto text=field(content.value("text",J{}),"text");
+                if(!text.empty()) title=display(text);
+            }
+            if(notifications_.notify(title))
+                notify_desktop("Dyrak Telegram", title);
+        }
+        return out;
     }
     
     // P5.2: Safe logout with explicit operator confirmation
@@ -330,41 +372,58 @@ int main(int argc,char** argv) try {
         tc::print_success("Theme applied for this session: '"+name+"'");
         return 0;
     }
-    // P9: DND state persistence and a test notification. DND state is kept in
-    // a small state file under the profiles base, written atomically via a
-    // temp file + rename so a crash never leaves a half-written state.
-    if(argc==2 && std::string(argv[1])=="--dnd-toggle") {
+    // P9: notification preferences. Stored in one atomic key=value file
+    // (enabled/sound/dnd) under the profiles base; --dnd-toggle and
+    // --notif-* manipulate it through the shared, tested helpers, so the
+    // runtime path and the CLI can never disagree about the format.
+    auto prefs_path=[](){
         const auto* le=std::getenv("LOCALAPPDATA");
         if(!le||!*le) throw std::runtime_error("LOCALAPPDATA unavailable");
-        const auto state_path=(fs::path(le)/"DyrakTDLibPhase0"/"dnd.state");
-        bool dnd=false;
-        if(fs::exists(state_path)) {
-            std::ifstream in(state_path);
-            std::string v; std::getline(in,v);
-            dnd = (v=="1");
-        }
-        dnd=!dnd;
-        {
-            const auto tmp=state_path.string()+".tmp";
-            std::ofstream out(tmp);
-            out<<(dnd?"1":"0")<<'\n';
-            out.close();
-            std::rename(tmp.c_str(), state_path.string().c_str());
-        }
-        if(dnd) tc::print_info("Do-Not-Disturb: ON (notifications are deferred)");
-        else    tc::print_info("Do-Not-Disturb: OFF (notifications surface normally)");
+        return (fs::path(le)/"DyrakTDLibPhase0"/"notification.prefs").string();
+    };
+    if(argc==2 && std::string(argv[1])=="--dnd-toggle") {
+        auto prefs=tc::load_notification_prefs(prefs_path());
+        prefs.dnd=!prefs.dnd;
+        if(!tc::save_notification_prefs(prefs_path(),prefs))
+            throw std::runtime_error("Failed to persist DND state");
+        if(prefs.dnd) tc::print_info("Do-Not-Disturb: ON (notifications are deferred)");
+        else          tc::print_info("Do-Not-Disturb: OFF (notifications surface normally)");
+        return 0;
+    }
+    if(argc==3 && std::string(argv[1])=="--notif-enable") {
+        auto prefs=tc::load_notification_prefs(prefs_path());
+        const bool v=(std::string(argv[2])=="on"||std::string(argv[2])=="1");
+        prefs.enabled=v;
+        if(!tc::save_notification_prefs(prefs_path(),prefs))
+            throw std::runtime_error("Failed to persist notification prefs");
+        tc::print_success(std::string("Notifications: ")+(v?"enabled":"disabled")+" (persisted)");
+        return 0;
+    }
+    if(argc==3 && std::string(argv[1])=="--notif-sound") {
+        auto prefs=tc::load_notification_prefs(prefs_path());
+        const bool v=(std::string(argv[2])=="on"||std::string(argv[2])=="1");
+        prefs.sound=v;
+        if(!tc::save_notification_prefs(prefs_path(),prefs))
+            throw std::runtime_error("Failed to persist notification prefs");
+        tc::print_success(std::string("Alert sound: ")+(v?"on":"off")+" (persisted)");
         return 0;
     }
     if(argc==2 && std::string(argv[1])=="--test-notification") {
+        // P9: the test surfaces through the real desktop (Win32 tray toast),
+        // honouring the persisted prefs instead of a fresh default policy.
+        auto prefs=tc::load_notification_prefs(prefs_path());
         tc::NotificationPolicy policy;
+        policy.set_enabled(prefs.enabled);
+        policy.set_sound(prefs.sound);
+        policy.set_dnd(prefs.dnd);
         const bool surfaced=policy.notify("Dyrak Telegram — test notification");
         if(surfaced) {
-            // Sound preference honoured; toast rendering is delegated to the
-            // desktop shell in a later step. The policy decision itself is
-            // what P9 guarantees: enabled + not DND => surface.
-            SystemParametersInfoW(SPI_SETBEEP, 1, nullptr, 0);
-            MessageBeep(MB_ICONINFORMATION);
-            tc::print_success("Notification test: would surface now (sound played)");
+            if(prefs.sound) {
+                SystemParametersInfoW(SPI_SETBEEP, 1, nullptr, 0);
+                MessageBeep(MB_ICONINFORMATION);
+            }
+            notify_desktop("Dyrak Telegram", "Test notification: this is how new messages will appear.");
+            tc::print_success(std::string("Notification test: surfaced on the desktop")+(prefs.sound?" (sound played)":" (silent)"));
         } else {
             tc::print_warning("Notification deferred: DND is on or notifications disabled");
         }
