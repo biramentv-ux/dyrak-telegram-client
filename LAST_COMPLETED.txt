@@ -1,0 +1,3 @@
+P18: candidate hardening — validate_openable_for_transport skip on empty fresh profiles + connection-drop recovery regression (e2e_login_regression_test)
+cd1aace P18: candidate hardening — skip validate_openable_for_transport on empty fresh profiles (only inspect, never overwrite damaged ones) + connection-drop recovery regression test (MockClient drop_on_request, offline pump recovery must not advance auth)
+Completed: Mon Dec  7 06:28:08     2026
