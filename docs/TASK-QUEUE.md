@@ -8,7 +8,7 @@
 
 | ID | Етап | Задача | File impact | Критерии за приемане | Време | Статус | Commit |
 |----|------|--------|-------------|----------------------|-------|--------|--------|
-| T1 | P15 | Coverage build (gcov/llvm-cov) + gap анализ; документ с покритието | build/, docs/coverage-report.md | Coverage artifactсъществува; покритие измерено и записано | 60 мин | TODO | |
+| T1 | P15 | Coverage build (gcov/llvm-cov) + gap анализ; документ с покритието | build/, docs/coverage-report.md | Coverage artifactсъществува; покритие измерено и записано | 60 мин | DONE | 188ca6f |
 | T2 | P15 | Security audit checklist (crypto, locks, secrets, plugins) + документ | docs/SECURITY-AUDIT.md | Чеклист попълнен; risk register с отговори | 60 мин | TODO | |
 | T3 | P15 | Явни CHECK assertions в 5-те тест файла без них (notifications, multi_account, message_inbox, file_transfer, cli_utils) | tests/*.cpp | Всеки от 5-те теста печата „N checks, M failures" и минава | 60 мин | TODO | |
 | T4 | P16 | USER_GUIDE.md — инсталация, CLI flags (--probe, --list-profiles, --delete-profile, --local-login), profile lifecycle | docs/USER_GUIDE.md | Ръководство с работещи примери (copy-paste) | 60 мин | TODO | |
