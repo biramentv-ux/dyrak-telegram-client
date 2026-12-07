@@ -230,6 +230,51 @@ int main() {
         CHECK(fresh.handle_valid());
     }
 
+    // 8. T14 (coverage debt): TdTransport::submit() scripted transitions and
+    // start_phone_auth() guards. Covers the Error branches of submit() and the
+    // phone-number/code validation guards in start_phone_auth(). Offline only.
+    {
+        tc::TdTransport td;
+        // Fresh transport is in WaitTdlibParameters.
+        CHECK(td.state() == AuthState::WaitTdlibParameters);
+        // Wrong request type in WaitTdlibParameters -> Error.
+        td.submit("wrongRequest");
+        CHECK(td.state() == AuthState::Error);
+        // A fresh transport for the happy-path submit() transitions.
+        tc::TdTransport td2;
+        td2.submit("setTdlibParameters");
+        CHECK(td2.state() == AuthState::WaitPhoneNumber);
+        // Wrong request type in WaitPhoneNumber -> Error (covers line 95).
+        tc::TdTransport td2b;
+        td2b.submit("setTdlibParameters");   // -> WaitPhoneNumber
+        td2b.submit("wrongRequest");          // -> Error
+        CHECK(td2b.state() == AuthState::Error);
+        // Wrong request type in WaitCode -> Error (covers line 99).
+        tc::TdTransport td2c;
+        td2c.submit("setTdlibParameters");
+        td2c.submit("setAuthenticationPhoneNumber");  // -> WaitCode
+        td2c.submit("wrongRequest");                   // -> Error
+        CHECK(td2c.state() == AuthState::Error);
+        td2.submit("setAuthenticationPhoneNumber");
+        CHECK(td2.state() == AuthState::WaitCode);
+        td2.submit("checkAuthenticationCode");
+        CHECK(td2.state() == AuthState::Ready);
+        // Terminal states stay terminal.
+        td2.submit("setTdlibParameters");
+        CHECK(td2.state() == AuthState::Ready);
+        // start_phone_auth guards: empty phone, empty code, over-long phone/code.
+        tc::TdTransport td3;
+        CHECK(td3.start_phone_auth("", "12345") == nullptr);            // empty phone
+        CHECK(td3.start_phone_auth("+359888123456", "") == nullptr);    // empty code
+        CHECK(td3.start_phone_auth(std::string(65, '+'), "12345") == nullptr);  // phone > 64
+        CHECK(td3.start_phone_auth("+359888123456", std::string(33, '1')) == nullptr); // code > 32
+        CHECK(td3.start_phone_auth("+359888123456", "12345") == nullptr); // valid input, still null (no fabricated account)
+        // Fatal/terminal state: start_phone_auth is a safe no-op.
+        tc::TdTransport td4;
+        td4.submit("wrongRequest");  // -> Error (fatal)
+        CHECK(td4.start_phone_auth("+359888123456", "12345") == nullptr);
+    }
+
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

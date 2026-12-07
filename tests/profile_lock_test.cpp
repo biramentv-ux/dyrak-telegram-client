@@ -183,6 +183,34 @@ static void test_invalid_arguments() {
           tc::ProfileLockStatus::InvalidArg);
 }
 
+// T14 (coverage debt): status_name mapping for every enum value.
+static void test_status_name_mapping() {
+    std::printf("Test: profile_lock_status_name maps every enum value\n");
+    CHECK(std::string(tc::profile_lock_status_name(tc::ProfileLockStatus::Acquired)) == "acquired");
+    CHECK(std::string(tc::profile_lock_status_name(tc::ProfileLockStatus::Busy)) == "busy");
+    CHECK(std::string(tc::profile_lock_status_name(tc::ProfileLockStatus::InvalidArg)) == "invalid-argument");
+    CHECK(std::string(tc::profile_lock_status_name(tc::ProfileLockStatus::IoError)) == "io-error");
+}
+
+// T14: cleanup_if_stale returns false (keeps the file) when the holder is
+// alive and the timestamp is fresh — the "not stale" branch.
+static void test_fresh_live_lock_is_not_stale() {
+    std::printf("Test: a live, fresh lock is left in place by cleanup_if_stale\n");
+    // We cannot call the private cleanup_if_stale directly; instead verify the
+    // public contract: acquiring while we hold it returns Busy (not stale).
+    auto dir = temp_dir("fresh");
+    {
+        tc::ProfileLock lock;
+        CHECK(lock.acquire(dir.string(), 500ms) == tc::ProfileLockStatus::Acquired);
+        // A second acquire on the same dir while held => Busy (proves the
+        // file is present and judged live/fresh, not stale).
+        tc::ProfileLock lock2;
+        CHECK(lock2.acquire(dir.string(), 100ms) == tc::ProfileLockStatus::Busy);
+    }
+    CHECK(!fs::exists(dir / "session.lock"));
+    fs::remove_all(dir);
+}
+
 int main() {
     std::printf("=== P5.4 Profile Lock Regression Test ===\n\n");
     std::srand(0x5EEDu);
@@ -194,6 +222,8 @@ int main() {
     test_live_holder_is_busy_not_hang();
     test_release_removes_file_and_reacquire_succeeds();
     test_invalid_arguments();
+    test_status_name_mapping();
+    test_fresh_live_lock_is_not_stale();
     std::printf("\nChecks: %d, Failures: %d\n", g_checks, g_failures);
     if (g_failures == 0) { std::printf("PASS\n"); return 0; }
     std::printf("FAIL\n");

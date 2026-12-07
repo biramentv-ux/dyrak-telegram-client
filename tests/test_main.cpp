@@ -2,6 +2,7 @@
 //
 // Coverage gate for the shared core. Every public header in src/core must have
 // at least one test here (ADR-0002 security stance).
+#include "../src/core/core.hpp"
 #include "../src/core/crypto/crypto.hpp"
 #include "../src/core/cache/cache.hpp"
 #include "../src/core/sync/sync_policy.hpp"
@@ -214,11 +215,27 @@ static void test_transport_factory() {
     CHECK(td != nullptr);
     CHECK(!td->is_connected(nullptr));
     CHECK(!td->send_message(nullptr,1,"fixture").ok);
+    // T14: cover the remaining TdTransport surface (get_me/get_messages/
+    // get_contacts) so the whole legacy mock is exercised.
+    CHECK(td->get_me(nullptr) == nullptr);
+    CHECK(td->get_messages(nullptr, 1).empty());
+    CHECK(td->get_contacts(nullptr).empty());
 
     auto raw = tc::TransportFactory(tc::TransportKind::RawMtProto).create();
     CHECK(raw != nullptr);
     CHECK(!raw->send_message(nullptr,1,"fixture").ok);
     CHECK(!raw->is_connected(nullptr));
+    // T14: exercise the remaining RawMtProtoTransport surface so the whole
+    // placeholder implementation is covered (get_me/get_messages/
+    // get_contacts/start_phone_auth/feature_signature). init() is not part
+    // of the abstract Transport interface, so it stays uncovered by design.
+    CHECK(raw->start_phone_auth("+359888123456", "12345") == nullptr);
+    CHECK(raw->get_me(nullptr) != nullptr);
+    CHECK(raw->get_messages(nullptr, 1).empty());
+    CHECK(raw->get_contacts(nullptr).empty());
+    CHECK(tc::RawMtProtoTransport::feature_signature("stars_fake_payment") == -1);
+    CHECK(tc::RawMtProtoTransport::feature_signature("fake_stars") == -1);
+    CHECK(tc::RawMtProtoTransport::feature_signature("unknown_feature") == -1);
     tc::AccountRegistry registry;
     auto* a=registry.add_account("A","fixture-a");
     auto* b=registry.add_account("B","fixture-b");
@@ -229,6 +246,22 @@ static void test_transport_factory() {
     CHECK(raw->diagnostics(nullptr).find("raw_mtproto") != std::string::npos);
 }
 
+// T14 (coverage debt): core.cpp aggregate entry points. These are trivial
+// wrappers; covering them lifts core.cpp from 0% and pins the contract that
+// no fabricated account or handle is ever returned by the legacy sync API.
+static void test_core_aggregate_api() {
+    // transport_factory returns a stable singleton per kind.
+    auto& td_factory = tc::transport_factory(tc::TransportKind::TdLib);
+    auto& raw_factory = tc::transport_factory(tc::TransportKind::RawMtProto);
+    CHECK(&td_factory != &raw_factory);
+    // Repeated calls return the same instance (singleton semantics).
+    CHECK(&tc::transport_factory(tc::TransportKind::TdLib) == &td_factory);
+    CHECK(&tc::transport_factory(tc::TransportKind::RawMtProto) == &raw_factory);
+    // Legacy sync API must not fabricate an account or handle.
+    CHECK(tc::auth_phone("+359888123456", "12345") == nullptr);
+    CHECK(tc::app_enter("+359888123456", "12345") == nullptr);
+}
+
 int main() {
     test_crypto();
     test_cache();
@@ -236,6 +269,7 @@ int main() {
     test_plugin_registry();
     test_plugin_capability_names();
     test_transport_factory();
+    test_core_aggregate_api();
 
     std::printf("\n%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
