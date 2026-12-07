@@ -170,3 +170,35 @@ add_executable(tc_plugin_store_test plugin_store_test.cpp)
 target_include_directories(tc_plugin_store_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_plugin_store_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_plugin_store_test COMMAND tc_plugin_store_test)
+
+# Offline P2/P4 auth-adapter regression: auth_step sender injection, terminal-
+# state refusal, repeated-event rejection, invalid/backward-transition refusal,
+# empty-response safe stop, and the happy path + password branch. Scripted mock
+# sender only; no network, no tdjson, no credentials.
+add_executable(tc_tdlib_auth_adapter_test tdlib_auth_adapter_test.cpp)
+target_include_directories(tc_tdlib_auth_adapter_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_tdlib_auth_adapter_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_tdlib_auth_adapter_test COMMAND tc_tdlib_auth_adapter_test)
+
+# Ghost mode (a feature the original client lacks): read receipts / online /
+# typing suppression policy + local-only read tracker. Offline only, no
+# network, no TDLib, no credentials.
+add_executable(tc_ghost_tests ghost_mode_test.cpp)
+target_include_directories(tc_ghost_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_ghost_tests PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_ghost_tests COMMAND tc_ghost_tests)
+
+# Deleted-message vault: preserve server-deleted messages locally (dedup,
+# restore, capacity eviction, encryption-at-rest). Offline only.
+add_executable(tc_deleted_vault_tests deleted_vault_test.cpp)
+target_include_directories(tc_deleted_vault_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_deleted_vault_tests PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_deleted_vault_tests COMMAND tc_deleted_vault_tests)
+
+# SpotyDown plugin: AES-CTR stream decryption + on-the-fly chunk decoder +
+# download pipeline (mock backend). Offline only; no network, no Spotify
+# account, no credentials.
+add_executable(tc_spotify_direct_tests spotify_direct_test.cpp)
+target_include_directories(tc_spotify_direct_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_spotify_direct_tests PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_spotify_direct_tests COMMAND tc_spotify_direct_tests)
