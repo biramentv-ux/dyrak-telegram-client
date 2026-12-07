@@ -410,6 +410,12 @@ int main(int argc,char** argv) try {
         return 0;
     }
     if(argc==2 && std::string(argv[1])=="--probe") {
+        // T8 (P14): lazy-init verification — the Client/TDLib runtime is only
+        // constructed here, inside the probe branch, so every other CLI path
+        // (--version, --help, --list-profiles, --delete-profile, theme/DND
+        // flags) never pays for TDLib init. Baseline in docs/BASELINE.md shows
+        // startup is dominated by process spawn/DLL load, not our logic; this
+        // keeps that true for all non-TDLib commands.
         Client td;
         auto state=tc::auth_state_from_tdlib(td.auth_state());
         if(state!=tc::AuthState::WaitTdlibParameters)

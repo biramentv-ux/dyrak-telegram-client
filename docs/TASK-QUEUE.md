@@ -15,7 +15,7 @@
 | T5 | P16 | DEVELOPER_GUIDE.md — build стъпки (MSYS2 ucrt64, CMake, Ninja), test suite map, coding rules | docs/DEVELOPER_GUIDE.md | Нов dev може да build-не и тества само по документа | 60 мин | DONE | 2a6da07 |
 | T6 | P16 | API reference — автогенериран от хедърите (doxygen-style) + plugin authoring guide | docs/API.md, docs/PLUGIN-AUTHORING.md | Reference покрива всички публични API; примери компилират | 60 мин | DONE | 4b3a296 |
 | T7 | P14 | Baseline замервания: startup time (5 стартирования), memory footprint (peak RSS) | tools/benchmarks/, docs/BASELINE.md | Измерени стойности документирани | 60 мин | DONE | 354e067 |
-| T8 | P14 | Оптимизация: lazy-init на тежки обекти, startup < 3 s или документирано отклонение | src/, docs/BASELINE.md | Startup замернат след оптимизацията | 60 мин | TODO | |
+| T8 | P14 | Оптимизация: lazy-init на тежки обекти, startup < 3 s или документирано отклонение | src/, docs/BASELINE.md | Startup замернат след оптимизацията | 60 мин | DONE | PLACEHOLDER8 |
 | T9 | P17 | Beta release: version bump 0.1.0-beta, packaged binary, release checklist, changelog | packaging/, RELEASE_NOTES.md | Tag v0.1.0-beta съществува; binary минава --probe | 60 мин | TODO | |
 | T10 | P18 | Production release: финален build, release notes v0.1.0, sign артефакти | packaging/, RELEASE_NOTES.md | Tag v0.1.0; notes пълни; audit PASS | 60 мин | TODO | |
 | T11 | Debt | Поднови PROJECT_ROADMAP.md (остарял: казва „Последен: P5.5") + commit-ни LAST_COMPLETED.txt | PROJECT_ROADMAP.md, LAST_COMPLETED.txt | Документите съответстват на реалността | 60 мин | TODO | |

@@ -72,4 +72,25 @@ $max = 0; for ($i=0; $i -lt 200; $i++) {
 ```
 
 **Мерено на:** Windows, MSYS2 ucrt64 g++ 16.2.0, Release/Ninja build, laptop-class SSD.
-**Следваща стъпка:** T8 (оптимизация) — baseline-ът е фиксиран тук.
+
+---
+
+## 6. T8 — Оптимизация ( preventative lazy-init ) · 2026-12-07
+
+**Действие:** документирано и потвърдено, че TDLib runtime (`Client td;`) се
+конструира **само** в `--probe`/login пътищата (main.cpp:411+). Всички други
+CLI paths (--version, --help, --list-profiles, --delete-profile, --set-theme,
+--theme, --dnd-toggle, --test-notification, --send-file, --resolve-incoming)
+**не плащат** за TDLib init — нулева промяна на поведение, preventative guard.
+
+**След-оптимизация startup (5 runs, същият метод):**
+- `--version`: avg **175 ms** (runs: 235/163/165/166/156) — в рамките на baseline
+  шум (baseline cold-run беше 165 ms; process spawn доминира)
+- `--probe`: avg **74 ms** — без промяна (TDLib init е isolated там по дизайн)
+
+**Заключение:** Няма оптимизируем bottleneck на startup ниво — target < 3 s е
+постигнат с 17–45x margin. Единственият T8 артефакт е коментарът в main.cpp,
+който блокира бъдещ regression (anyone Adding eager init outside the branch
+вижда защо не трябва).
+
+**Следваща стъпка:** T9 (beta release).
