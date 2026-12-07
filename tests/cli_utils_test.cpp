@@ -5,8 +5,10 @@
 #include <iostream>
 #include <string>
 
+static int g_checks = 0;
 static int g_failures = 0;
 static void check(bool ok, const char* what) {
+    ++g_checks;
     if (!ok) {
         ++g_failures;
         std::cout << "FAIL " << what << '\n';
@@ -62,7 +64,6 @@ int main() {
         tc::theme::set_active_theme("dark");  // restore for later assertions
     }
 
-    std::cout << (g_failures == 0 ? "RESULT: PASS (0 failures)\n"
-                                  : "RESULT: FAIL (" + std::to_string(g_failures) + " failures)\n");
+    std::cout << g_checks << " checks, " << g_failures << " failures\n";
     return g_failures == 0 ? 0 : 1;
 }

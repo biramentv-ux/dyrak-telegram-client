@@ -18,8 +18,10 @@
 
 using namespace tc;
 
+static int g_checks = 0;
 static int g_failures = 0;
 static void check(bool ok, const char* what) {
+    ++g_checks;
     if (!ok) {
         ++g_failures;
         std::cout << "FAIL " << what << '\n';
@@ -173,7 +175,6 @@ int main() {
         check(outbox.front() == nullptr, "front null when empty");
     }
 
-    std::cout << (g_failures == 0 ? "RESULT: PASS (0 failures)\n"
-                                  : "RESULT: FAIL (" + std::to_string(g_failures) + " failures)\n");
+    std::cout << g_checks << " checks, " << g_failures << " failures\n";
     return g_failures == 0 ? 0 : 1;
 }
