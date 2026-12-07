@@ -18,17 +18,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             ninja-build cmake libssl-dev nlohmann-json3-dev zlib1g-dev ca-certificates curl tar
 
-      - name: Fetch TDLib (prebuilt tdjson + header)
+      - name: Fetch TDLib prebuilt (Linux x64)
         run: |
-          # Prebuilt shared library (Linux x64, glibc) — pinned release tag
-          curl -fsSL -o libtdjson.so \
-            "https://github.com/AlexXanderGrib/prebuilt-tdlib/releases/download/0.1.8.71-f10611e/libtdjson-x64-glibc.so"
-          # Header td_json_client.h from TDLib source tag
-          curl -fsSL -o td-src.tar.gz "https://github.com/tdlib/td/archive/refs/tags/v1.8.68.tar.gz"
-          tar -xzf td-src.tar.gz td-1.8.68/td/telegram/td_json_client.h
-          mkdir -p "$HOME/tdlib-deps/include/td/telegram" "$HOME/tdlib-deps/lib"
-          cp td-1.8.68/td/telegram/td_json_client.h "$HOME/tdlib-deps/include/td/telegram/"
-          mv libtdjson.so "$HOME/tdlib-deps/lib/libtdjson.so"
+          # Prebuilt shared library — pinned release tag; headers are committed in packaging/ci-deps/
+          mkdir -p "$HOME/tdlib-deps/lib"
+          curl -fsSL -o "$HOME/tdlib-deps/lib/libtdjson.so"             "https://github.com/AlexXanderGrib/prebuilt-tdlib/releases/download/0.1.8.71-f10611e/libtdjson-x64-glibc.so"
+          cp -r packaging/ci-deps/include "$HOME/tdlib-deps/"
 
       - name: Configure (Release, Ninja)
         run: |
