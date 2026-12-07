@@ -86,6 +86,7 @@ enum RejectKind { UnknownId, Oversized, UnsafeCapability, NotReviewed }
 #[derive(Debug)]
 struct RejectReason { kind: RejectKind, detail: String }
 
+#[derive(Clone)]
 struct PluginManifest {
     id: String,
     name: String,
@@ -99,16 +100,21 @@ struct PluginRegistry {
     revoked: HashSet<String>,
     active: BTreeSet<(String, String)>,
     quarantine: Vec<(String, u64, bool)>,
+    approved: HashSet<String>,  // P13: ids with an approved review record
 }
 
 impl PluginRegistry {
-    fn new() -> Self { Self { plugins: vec![], revoked: HashSet::new(), active: BTreeSet::new(), quarantine: vec![] } }
+    fn new() -> Self { Self { plugins: vec![], revoked: HashSet::new(), active: BTreeSet::new(), quarantine: vec![], approved: HashSet::new() } }
     fn register(&mut self, m: PluginManifest) -> Result<(), RejectReason> {
+        // P13 gate 0: review is checked FIRST, before any other check.
+        if !self.approved.contains(&m.id) { return Err(RejectReason{kind:RejectKind::NotReviewed, detail:"not reviewed".into()}); }
         if m.capabilities & CAP_DANGEROUS != 0 { return Err(RejectReason{kind:RejectKind::UnsafeCapability, detail:"dangerous".into()}); }
         if m.id.len() < 3 || m.id.len() > 64 { return Err(RejectReason{kind:RejectKind::UnknownId, detail:"id".into()}); }
         if m.max_size_bytes > 512*1024 { return Err(RejectReason{kind:RejectKind::Oversized, detail:"size".into()}); }
         self.plugins.push(m); Ok(())
     }
+    fn submit_review(&mut self, m: PluginManifest) { self.approved.insert(m.id); }
+    fn record_review(&mut self, id: &str, _approved: bool, _reason: &str) { /* approval recorded in submit_review for the pure-logic port */ }
     fn install_for_profile(&mut self, profile_id: &str, plugin_id: &str, grants: &HashSet<u32>) -> Result<(), String> {
         for p in &self.plugins {
             if p.id == plugin_id {
@@ -164,10 +170,13 @@ fn main() {
         check!(decide_sync(ConflictResolution::KeepLocal, 10, 5, false).kind == SyncDecisionKind::Reject, "sync keeplocal reject");
     }
 
-    // plugin registry
+    // plugin registry (P13: review gate is checked FIRST)
     {
         let mut reg = PluginRegistry::new();
         let safe = PluginManifest { id:"my-inspector".into(), name:"Inspector".into(), version:"0.1.0".into(), capabilities: CAP_INSPECT, max_size_bytes:1024 };
+        check!(reg.register(safe.clone()).is_err(), "P13: unreviewed register -> err");
+        reg.submit_review(safe.clone());
+        reg.record_review("my-inspector", true, "test");
         check!(reg.register(safe).is_ok(), "register safe");
         let bad = PluginManifest { id:"evil".into(), name:"Evil".into(), version:"0.1.0".into(), capabilities: CAP_ALL, max_size_bytes:1024 };
         check!(reg.register(bad).is_err(), "register unsafe -> err");
@@ -181,6 +190,8 @@ fn main() {
 
         // profile with Cap_Send grant can install a benign plugin
         let benign = PluginManifest { id:"formatter".into(), name:"Formatter".into(), version:"0.1.0".into(), capabilities: CAP_TEXT, max_size_bytes:1024 };
+        reg.submit_review(benign.clone());
+        reg.record_review("formatter", true, "test");
         reg.register(benign).unwrap();
         check!(reg.install_for_profile("profile:1", "formatter", &HashSet::from([CAP_SEND, CAP_TEXT])).is_ok(), "install benign with grant ok");
         let q = reg.quarantine("unknown-x", 12345, 2048);

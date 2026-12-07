@@ -10,6 +10,11 @@ PluginRegistry::~PluginRegistry() = default;
 
 std::unique_ptr<Plugin> PluginRegistry::register_plugin(PluginManifest manifest,
                                                         const std::string&) {
+    // P13 gate 0: review is checked FIRST — an unreviewed manifest never
+    // reaches the crypto path. submit_review + record_review(approved) must
+    // have been applied for this exact id.
+    if (!store_.is_approved(manifest.id))
+        throw std::invalid_argument("plugin not reviewed: " + manifest.id);
     // P12 gate 1: revocation is checked FIRST — a revoked id or author never
     // loads, even with a valid signature.
     if (revocation_.is_revoked(manifest.id, manifest.author)) {
@@ -37,6 +42,23 @@ std::unique_ptr<Plugin> PluginRegistry::register_plugin(PluginManifest manifest,
     auto plugin = std::make_unique<Plugin>(std::move(manifest));
     plugins_.push_back(std::move(plugin));
     return std::make_unique<Plugin>(*plugins_.back());
+}
+
+void PluginRegistry::submit_review(PluginManifest manifest) {
+    store_.submit(std::move(manifest));
+}
+
+void PluginRegistry::record_review(const std::string& plugin_id, bool approved,
+                                   const std::string& reason) {
+    store_.decide(plugin_id, approved, "reviewer", reason);
+}
+
+std::vector<std::string> PluginRegistry::pending_ids() const {
+    return store_.pending_ids();
+}
+
+bool PluginRegistry::has_approved_review(const std::string& plugin_id) const {
+    return store_.is_approved(plugin_id);
 }
 
 bool PluginRegistry::add_trusted_signer(const std::string& key_id,
@@ -80,6 +102,10 @@ bool PluginRegistry::is_author_revoked(const std::string& author) const {
 std::unique_ptr<Plugin> PluginRegistry::install_for_profile(const std::string& profile_id,
                                                             const std::string& plugin_id,
                                                             const std::set<Capability>& profile_grants) {
+    // P13: installation requires an approved review record, not just a
+    // registered plugin. This closes the "registered but never reviewed" gap.
+    if (!store_.is_approved(plugin_id))
+        throw std::invalid_argument("plugin not reviewed: " + plugin_id);
     for (auto& p : plugins_)
         if (p->id() == plugin_id) {
             // Reject dangerous caps unless explicitly granted by the profile.

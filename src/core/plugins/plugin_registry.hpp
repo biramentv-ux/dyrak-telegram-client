@@ -4,6 +4,8 @@
 // review, per-profile capability grants, quarantine (inert) copies.
 // P12: registration enforces signatures — unsigned plugins are refused,
 // revoked plugins (by id or author) never load.
+// P13: review-gated store — every manifest must pass a review record before
+// it can be registered/activated; the store persists reviews per plugin id.
 #pragma once
 
 #include <cstdint>
@@ -14,6 +16,7 @@
 
 #include "../plugins/plugin.hpp"
 #include "../plugins/signing.hpp"
+#include "store.hpp"
 
 namespace tc {
 
@@ -43,6 +46,20 @@ struct QuarantineEntry {
     bool execution_permitted = false;
 };
 
+// P13: why a plugin was rejected, extended for the store.
+struct StoreRejectReason {
+    enum Kind {
+        NotReviewed,      // no review record for this manifest id
+        ReviewRejected,   // review explicitly rejected the plugin
+        Revoked,          // id or author revoked
+        Unsigned,         // manifest not signed (P12)
+        UnknownKey,       // signer key id not in the trust store
+        InvalidSignature  // signature does not verify
+    };
+    Kind kind = Kind::NotReviewed;
+    std::string detail;
+};
+
 class PluginRegistry {
 public:
     ~PluginRegistry();
@@ -50,8 +67,22 @@ public:
     // Register a plugin. P12: the manifest signature is verified against
     // the trust store; unsigned plugins are refused (signature argument is
     // kept for API compatibility but the manifest field is authoritative).
+    // P13: the manifest must ALSO have passed review (submit_review +
+    // record_review with approval) before it can be registered.
     std::unique_ptr<Plugin> register_plugin(PluginManifest manifest,
                                             const std::string& signature);
+
+    // P13: review-gated store. A plugin cannot be registered or installed
+    // until an explicit review record approves its manifest.
+    // submit_review places the manifest in the pending queue (never activates).
+    // record_review applies an explicit approval/rejection to a pending id.
+    // pending_ids() lists everything awaiting review; reviews() is the full
+    // audit trail; has_approved_review() is the gate register_plugin consults.
+    void submit_review(PluginManifest manifest);
+    void record_review(const std::string& plugin_id, bool approved, const std::string& reason = "");
+    std::vector<std::string> pending_ids() const;
+    const std::vector<ReviewRecord>& reviews() const { return store_.records(); }
+    bool has_approved_review(const std::string& plugin_id) const;
 
     // P12: trust store used by register_plugin for signature verification.
     // Add a trusted signer public key (PEM, SPKI) under a short id.
@@ -103,6 +134,8 @@ private:
     SignerTrustStore trust_;
     RevocationList revocation_;
     std::set<std::string> revoked_authors_;
+    // P13: review-gated store (pending queue + audit trail).
+    PluginStore store_;
 };
 
 }  // namespace tc

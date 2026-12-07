@@ -161,3 +161,12 @@ add_executable(tc_plugin_signing_test plugin_signing_test.cpp)
 target_include_directories(tc_plugin_signing_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_plugin_signing_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_plugin_signing_test COMMAND tc_plugin_signing_test)
+
+# P13: Review-gated plugin store regression — review checked FIRST (before
+# crypto), pending queue blocks registration+installation, approval required,
+# audit trail append-only, corrupt store files refused. Offline only; no
+# network, no TDLib, no credentials.
+add_executable(tc_plugin_store_test plugin_store_test.cpp)
+target_include_directories(tc_plugin_store_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_plugin_store_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_plugin_store_test COMMAND tc_plugin_store_test)

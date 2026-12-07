@@ -97,8 +97,10 @@ static void test_registry_enforcement() {
     CHECK(reg.is_trusted_signer(g_key.key_id));
     CHECK(!reg.is_trusted_signer("unknown-key"));
 
-    // Valid signed plugin loads.
+    // Valid signed plugin loads (P13: review is required first).
     tc::PluginManifest good = make_manifest("good-plugin", {tc::Cap_Inspector});
+    reg.submit_review(good);
+    reg.record_review("good-plugin", true, "test approval");
     CHECK(reg.register_plugin(good, "sig") != nullptr);
 
     // Unsigned => refused.

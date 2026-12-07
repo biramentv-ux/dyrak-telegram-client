@@ -105,7 +105,10 @@ static void test_plugin_registry() {
     CHECK(reg.add_trusted_signer(g_test_key.key_id, g_test_key.public_key_b64));
     CHECK(reg.is_trusted_signer(g_test_key.key_id));
 
+    // P13: every manifest must pass review before it can register.
     tc::PluginManifest safe = signed_manifest("my-inspector", {tc::Cap_Inspector});
+    reg.submit_review(safe);
+    reg.record_review("my-inspector", true, "test approval");
     auto p = reg.register_plugin(safe, "sig");
     CHECK(p != nullptr);
 
@@ -151,6 +154,8 @@ static void test_plugin_registry() {
 
     // A profile that grants Cap_Send can install a benign (text) plugin
     tc::PluginManifest benign = signed_manifest("formatter", {tc::Cap_TextTransform});
+    reg.submit_review(benign);
+    reg.record_review("formatter", true, "test approval");
     CHECK(reg.register_plugin(benign, "sig") != nullptr);
     CHECK(reg.install_for_profile("profile:1", "formatter", {tc::Cap_Send, tc::Cap_TextTransform}) != nullptr);
 
