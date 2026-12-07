@@ -1,3 +1,3 @@
-P18: T11 roadmap sync — PROJECT_ROADMAP.md updated to reality (all phases done, last = T10 production v0.1.0, next = T12 CI); TASK-QUEUE T11=DONE
-T11 e82e07a
-Completed: Mon Dec  7 07:28:47     2026
+P18: T12 CI workflow — .github/workflows/ci.yml (ubuntu-latest, pinned prebuilt tdjson + committed headers, offline 20 CTest targets + TDLib probe on push/PR); TASK-QUEUE T12=DONE
+T12 c70cf80
+Completed: Mon Dec  7 07:33:11     2026
