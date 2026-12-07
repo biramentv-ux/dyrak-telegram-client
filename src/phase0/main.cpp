@@ -237,7 +237,7 @@ static tc::AuthSendFn make_tdlib_sender(Client& td,const fs::path& dir) {
                {"files_directory",utf8_path(dir/"files")},{"database_encryption_key",key},{"api_id",num},{"api_hash",hash},
                {"use_test_dc",false},{"use_file_database",true},{"use_chat_info_database",true},
                {"use_message_database",true},{"use_secret_chats",false},{"system_language_code","bg"},
-               {"device_model","Dyrak Phase 0 Windows"},{"system_version","Windows"},{"application_version","0.1.0"}};
+               {"device_model","Dyrak Phase 0 Windows"},{"system_version","Windows"},{"application_version","0.1.0-beta"}};
             forget(key);forget(hash);
         } else if(request_type=="setAuthenticationPhoneNumber") {
             auto v=choice("Phone number with +country code: ",true);
@@ -294,7 +294,7 @@ int main(int argc,char** argv) try {
     for(int i=1;i<argc;++i) {
         const std::string a=argv[i];
         if(a=="-h"||a=="--help") { tc::print_help_and_exit(); }
-        if(a=="--version") { std::cout<<"telegram-client 0.1.0 (Phase 0)\n"; return 0; }
+        if(a=="--version") { std::cout<<"telegram-client 0.1.0-beta (Phase 0)\n"; return 0; }
         if(a=="--no-color") { _putenv_s("NO_COLOR","1"); }
     }
     // P10: theme switching with persistence. --set-theme NAME stores the
