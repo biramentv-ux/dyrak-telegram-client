@@ -3,7 +3,9 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <windows.h>
+#include <fstream>
+#include <string>
+#include <windows.h>  // pulls in winreg.h (RegGetValueA)
 
 namespace tc {
 
@@ -79,7 +81,7 @@ OPTIONS:
     --version           Show version information
     --no-color          Disable color output
     --set-theme NAME    Set and persist theme (dark|light)
-    --theme NAME        Apply theme for this session only
+    --theme NAME        Apply theme for this session only (dark|light|system)
 
 AUTHENTICATION:
     The client will prompt for your Telegram API ID, API hash, phone number,
@@ -151,6 +153,61 @@ const std::string& active_theme_name() { return g_active_theme; }
 
 bool system_prefers_light(const std::string& apps_use_light_value) {
     return apps_use_light_value == "1" || apps_use_light_value == "0x1";
+}
+
+// P10: persisted theme state. Single line: the theme name. Anything else
+// (missing file, empty line, unknown name) falls back to "dark".
+std::string load_theme_state(const std::string& path, bool* ok) {
+    if (ok) *ok = false;
+    std::ifstream in(path);
+    if (!in) return "dark";
+    std::string line;
+    if (!std::getline(in, line)) return "dark";
+    // Trim trailing CR/whitespace (files written on Windows may have CRLF).
+    while (!line.empty() && (line.back()=='\r'||line.back()=='\n'||line.back()==' '||line.back()=='\t')) line.pop_back();
+    if (line == "dark" || line == "light") { if (ok) *ok = true; return line; }
+    return "dark";  // corrupt/unknown content: safe default
+}
+
+bool save_theme_state(const std::string& path, const std::string& theme_name) {
+    if (theme_name != "dark" && theme_name != "light") return false;
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        out << theme_name << '\n';
+        out.flush();
+        if (!out) return false;
+        out.close();
+    }
+#ifdef _WIN32
+    // Windows: MoveFileEx with MOVEFILE_REPLACE_EXISTING atomically replaces
+    // an existing target. std::rename()/MoveFile would refuse to overwrite.
+    if (!::MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        std::remove(tmp.c_str());
+        return false;
+    }
+#else
+    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+        std::remove(tmp.c_str());
+        return false;
+    }
+#endif
+    return true;
+}
+
+std::string detect_system_theme() {
+#ifdef _WIN32
+    DWORD value = 0; DWORD type = 0;
+    const LONG rc = ::RegGetValueA(HKEY_CURRENT_USER,
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        "AppsUseLightTheme", RRF_RT_REG_DWORD, &type, &value, nullptr);
+    if (rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND) {
+        // Feed the raw value through the pure, tested parse.
+        return system_prefers_light(std::to_string(value)) ? "light" : "dark";
+    }
+#endif
+    return "dark";
 }
 
 }  // namespace theme

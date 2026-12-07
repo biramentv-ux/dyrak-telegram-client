@@ -3,6 +3,9 @@
 
 #include <cstdio>
 #include <fstream>
+#ifdef _WIN32
+#include <windows.h>  // MoveFileExA (atomic replace on Windows)
+#endif
 
 namespace tc {
 
@@ -91,11 +94,21 @@ bool save_notification_prefs(const std::string& path, const NotificationPrefs& p
            <<"dnd="<<(prefs.dnd?1:0)<<"\n";
         out.flush();
         if(!out) { std::remove(tmp.c_str()); return false; }
+        out.close();
     }
+#ifdef _WIN32
+    // Windows rename() refuses to overwrite an existing target; use
+    // MoveFileEx(MOVEFILE_REPLACE_EXISTING) for a true atomic replace.
+    if(!::MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        std::remove(tmp.c_str());
+        return false;
+    }
+#else
     if(std::rename(tmp.c_str(), path.c_str())!=0) {
         std::remove(tmp.c_str());
         return false;
     }
+#endif
     return true;
 }
 

@@ -163,6 +163,7 @@ add_test(NAME tc_file_transfer_test COMMAND tc_file_transfer_test)
 add_executable(tc_cli_utils_test cli_utils_test.cpp)
 target_include_directories(tc_cli_utils_test PRIVATE ${CMAKE_SOURCE_DIR}/src/phase0)
 target_sources(tc_cli_utils_test PRIVATE ${CMAKE_SOURCE_DIR}/src/phase0/cli_utils.cpp)
+target_link_libraries(tc_cli_utils_test PRIVATE advapi32)
 add_test(NAME tc_cli_utils_test COMMAND tc_cli_utils_test)
 set_tests_properties(tc_cli_utils_test PROPERTIES ENVIRONMENT "NO_COLOR=1")
 

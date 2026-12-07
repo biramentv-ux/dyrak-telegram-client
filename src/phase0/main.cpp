@@ -340,9 +340,14 @@ int main(int argc,char** argv) try {
         if(a=="--version") { std::cout<<"telegram-client 0.1.0 (Phase 0)\n"; return 0; }
         if(a=="--no-color") { _putenv_s("NO_COLOR","1"); }
     }
-    // P10: theme switching with persistence. --set-theme NAME stores the
-    // choice under the profiles base (theme.state via temp+rename) and the
-    // --theme flag applies a stored/system theme for this process.
+    // P10: theme switching with persistence. Both branches go through the
+    // shared, tested helpers (save_theme_state/load_theme_state), so the CLI
+    // and the runtime startup path can never disagree about the file format.
+    const auto theme_state_path=[](){
+        const auto* le=std::getenv("LOCALAPPDATA");
+        if(!le||!*le) throw std::runtime_error("LOCALAPPDATA unavailable");
+        return (fs::path(le)/"DyrakTDLibPhase0"/"theme.state").string();
+    };
     if(argc==2 && std::string(argv[1])=="--set-theme") {
         tc::print_error("Usage: tc_phase0 --set-theme dark|light (see --theme)");
         return 2;
@@ -351,26 +356,27 @@ int main(int argc,char** argv) try {
         const std::string name=argv[2];
         if(!tc::theme::set_active_theme(name))
             throw std::runtime_error("Unknown theme: "+name+" (use dark or light)");
-        const auto* le=std::getenv("LOCALAPPDATA");
-        if(!le||!*le) throw std::runtime_error("LOCALAPPDATA unavailable");
-        const auto state_path=(fs::path(le)/"DyrakTDLibPhase0"/"theme.state");
-        {
-            const auto tmp=state_path.string()+".tmp";
-            std::ofstream out(tmp);
-            out<<name<<'\n';
-            out.close();
-            std::rename(tmp.c_str(), state_path.string().c_str());
-        }
+        if(!tc::theme::save_theme_state(theme_state_path(),name))
+            throw std::runtime_error("Failed to persist theme state");
         tc::print_success("Theme set to '"+name+"' (persisted)");
         return 0;
     }
     if(argc==3 && std::string(argv[1])=="--theme") {
-        // Apply without persisting (session-only override).
-        const std::string name=argv[2];
+        // Apply without persisting (session-only override). "system" picks
+        // the OS-preferred mode from the Personalize registry key.
+        std::string name=argv[2];
+        if(name=="system") name=tc::theme::detect_system_theme();
         if(!tc::theme::set_active_theme(name))
-            throw std::runtime_error("Unknown theme: "+name+" (use dark or light)");
+            throw std::runtime_error("Unknown theme: "+name+" (use dark, light or system)");
         tc::print_success("Theme applied for this session: '"+name+"'");
         return 0;
+    }
+    // P10: startup applies the persisted theme when one exists; a corrupt or
+    // missing state file falls back to dark without crashing.
+    {
+        bool stored=false;
+        const auto saved=tc::theme::load_theme_state(theme_state_path(),&stored);
+        if(stored) tc::theme::set_active_theme(saved);
     }
     // P9: notification preferences. Stored in one atomic key=value file
     // (enabled/sound/dnd) under the profiles base; --dnd-toggle and
