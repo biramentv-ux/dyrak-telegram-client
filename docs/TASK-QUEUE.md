@@ -11,7 +11,7 @@
 | T1 | P15 | Coverage build (gcov/llvm-cov) + gap анализ; документ с покритието | build/, docs/coverage-report.md | Coverage artifactсъществува; покритие измерено и записано | 60 мин | DONE | a049ac1 |
 | T2 | P15 | Security audit checklist (crypto, locks, secrets, plugins) + документ | docs/SECURITY-AUDIT.md | Чеклист попълнен; risk register с отговори | 60 мин | DONE | 5276599 |
 | T3 | P15 | Явни CHECK assertions в 5-те тест файла без них (notifications, multi_account, message_inbox, file_transfer, cli_utils) | tests/*.cpp | Всеки от 5-те теста печата „N checks, M failures" и минава | 60 мин | DONE | c3ce699 |
-| T4 | P16 | USER_GUIDE.md — инсталация, CLI flags (--probe, --list-profiles, --delete-profile, --local-login), profile lifecycle | docs/USER_GUIDE.md | Ръководство с работещи примери (copy-paste) | 60 мин | DONE | c3ce699 |
+| T4 | P16 | USER_GUIDE.md — инсталация, CLI flags (--probe, --list-profiles, --delete-profile, --local-login), profile lifecycle | docs/USER_GUIDE.md | Ръководство с работещи примери (copy-paste) | 60 мин | DONE | 835b1bf |
 | T5 | P16 | DEVELOPER_GUIDE.md — build стъпки (MSYS2 ucrt64, CMake, Ninja), test suite map, coding rules | docs/DEVELOPER_GUIDE.md | Нов dev може да build-не и тества само по документа | 60 мин | DONE | c3ce699 |
 | T6 | P16 | API reference — автогенериран от хедърите (doxygen-style) + plugin authoring guide | docs/API.md, docs/PLUGIN-AUTHORING.md | Reference покрива всички публични API; примери компилират | 60 мин | DONE | c3ce699 |
 | T7 | P14 | Baseline замервания: startup time (5 стартиrania), memory footprint (peak RSS) | tools/benchmarks/, docs/BASELINE.md | Измерени стойности документирани | 60 мин | DONE | c3ce699 |
