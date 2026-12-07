@@ -1,3 +1,3 @@
-P18: candidate hardening — validate_openable_for_transport skip on empty fresh profiles + connection-drop recovery regression (e2e_login_regression_test)
-cd1aace P18: candidate hardening — skip validate_openable_for_transport on empty fresh profiles (only inspect, never overwrite damaged ones) + connection-drop recovery regression test (MockClient drop_on_request, offline pump recovery must not advance auth)
-Completed: Mon Dec  7 06:28:08     2026
+P18: T10 production release v0.1.0 — version bump (main.cpp --version + TDLib params), final Release build, 21/21 CTest PASS, probe REAL_TDLIB_OK, security audit PASS, SHA256-signed artifact (packaging/SHA256SUMS.txt), tag v0.1.0 created locally
+7c60ab7 T10: production release v0.1.0
+Completed: Mon Dec  7 07:25:17     2026
