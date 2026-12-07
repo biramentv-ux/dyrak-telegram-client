@@ -1,8 +1,8 @@
 # Telegram Client — пълен roadmap до финализиране
 ## Инструкции за автоматично изпълнение на етапи
 
-**Последен завършен етап:** P5.5 (2026-12-06)
-**Следващ етап:** P6 — Message sending/receiving improvements
+**Последен завършен етап:** P18 candidates — T10 production release v0.1.0 (2026-12-07); tag v0.1.0; 21/21 CTest PASS; audit PASS
+**Следващ етап:** T12 — GitHub Actions CI workflow (build + ctest); след това coverage ≥80% (T15 candidates)
 
 ---
 
@@ -37,7 +37,7 @@
 ---
 
 ## FAZA 1 — Messages/media/groups/channels/contacts/sync
-**Статус:** 🔜 Започва сега
+**Статус:** ✅ Завършена (P5.3–P7: secret lifetime audit, profile lock PID+timestamp, multi-account, inbox, CLI UX)
 
 ### P5.3 — Secret buffer lifetime audit
 **Цел:** Гарантира, че всички тайни се изчистват веднага след използване.
@@ -135,7 +135,7 @@
 ---
 
 ## FAZA 2 — Calls + files + notifications + themes
-**Статус:** ⏳ Планува се
+**Статус:** ✅ Завършена (policy-level implementation; see docs/BASELINE.md, docs/SECURITY-AUDIT.md)
 
 ### P8 — File upload/download
 **Задачи:**
@@ -189,7 +189,7 @@
 ---
 
 ## FAZA 3 — Plugin SDK (sandbox, signing, review-gated)
-**Статус:** ⏳ Планува се
+**Статус:** ✅ Завършена (P11–P13: registry, RSA-3072/SHA-256 signing, review-gated file store)
 
 ### P11 — Plugin architecture
 **Задачи:**
@@ -242,8 +242,7 @@
 
 ---
 
-## FAZA 4 — Polish + optimization
-**Статус:** ⏳ Планува се
+**Статус:** ✅ Завършена (P14–P16: lazy-init optimization, coverage+audit docs, guides)
 
 ### P14 — Performance optimization
 **Задачи:**
@@ -296,8 +295,7 @@
 
 ---
 
-## FAZA 5 — Release
-**Статус:** ⏳ Планува се
+**Статус:** ✅ Завършена (P17 beta v0.1.0-beta + P18 candidates production v0.1.0)
 
 ### P17 — Beta release
 **Задачи:**
@@ -335,7 +333,7 @@
 
 ## ОБЩО ВРЕМЕ ЗА ФИНАЛИЗИРАНЕ
 
-**Оставащи етапи:** 15  
+**Оставащи етапи:** 1 (T12 — CI workflow) + debt (coverage ≥80%)
 **Средно време за етап:** 60–90 мин  
 **Общо време:** ~20–25 часа работа
 
