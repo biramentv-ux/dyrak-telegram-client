@@ -297,6 +297,38 @@ int main(int argc,char** argv) try {
         if(a=="--version") { std::cout<<"telegram-client 0.1.0 (Phase 0)\n"; return 0; }
         if(a=="--no-color") { _putenv_s("NO_COLOR","1"); }
     }
+    // P10: theme switching with persistence. --set-theme NAME stores the
+    // choice under the profiles base (theme.state via temp+rename) and the
+    // --theme flag applies a stored/system theme for this process.
+    if(argc==2 && std::string(argv[1])=="--set-theme") {
+        tc::print_error("Usage: tc_phase0 --set-theme dark|light (see --theme)");
+        return 2;
+    }
+    if(argc==3 && std::string(argv[1])=="--set-theme") {
+        const std::string name=argv[2];
+        if(!tc::theme::set_active_theme(name))
+            throw std::runtime_error("Unknown theme: "+name+" (use dark or light)");
+        const auto* le=std::getenv("LOCALAPPDATA");
+        if(!le||!*le) throw std::runtime_error("LOCALAPPDATA unavailable");
+        const auto state_path=(fs::path(le)/"DyrakTDLibPhase0"/"theme.state");
+        {
+            const auto tmp=state_path.string()+".tmp";
+            std::ofstream out(tmp);
+            out<<name<<'\n';
+            out.close();
+            std::rename(tmp.c_str(), state_path.string().c_str());
+        }
+        tc::print_success("Theme set to '"+name+"' (persisted)");
+        return 0;
+    }
+    if(argc==3 && std::string(argv[1])=="--theme") {
+        // Apply without persisting (session-only override).
+        const std::string name=argv[2];
+        if(!tc::theme::set_active_theme(name))
+            throw std::runtime_error("Unknown theme: "+name+" (use dark or light)");
+        tc::print_success("Theme applied for this session: '"+name+"'");
+        return 0;
+    }
     // P9: DND state persistence and a test notification. DND state is kept in
     // a small state file under the profiles base, written atomically via a
     // temp file + rename so a crash never leaves a half-written state.

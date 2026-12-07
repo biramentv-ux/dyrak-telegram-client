@@ -78,6 +78,8 @@ OPTIONS:
     -h, --help          Show this help message and exit
     --version           Show version information
     --no-color          Disable color output
+    --set-theme NAME    Set and persist theme (dark|light)
+    --theme NAME        Apply theme for this session only
 
 AUTHENTICATION:
     The client will prompt for your Telegram API ID, API hash, phone number,
@@ -122,6 +124,36 @@ void print_progress(int percent, const std::string& label) {
     if (!label.empty()) std::cout << ' ' << label;
     std::cout << std::endl;
 }
+
+// P10: themes — pure lookup/state, no I/O here. Persistence is the caller's
+// job (see --set-theme/--theme in main.cpp); detection is a pure parse.
+namespace theme {
+namespace {
+std::string g_active_theme = "dark";
+}
+
+Palette palette_for(const std::string& name) {
+    if (name == "light") {
+        // Darker accents that stay readable on light backgrounds.
+        return {"\033[34m", "\033[32m", "\033[33m", "\033[31m", "\033[90m"};
+    }
+    // "dark" and any unknown name: bright accents for dark backgrounds.
+    return {"\033[36m", "\033[32m", "\033[33m", "\033[31m", "\033[2m"};
+}
+
+bool set_active_theme(const std::string& name) {
+    if (name != "dark" && name != "light") return false;
+    g_active_theme = name;
+    return true;
+}
+
+const std::string& active_theme_name() { return g_active_theme; }
+
+bool system_prefers_light(const std::string& apps_use_light_value) {
+    return apps_use_light_value == "1" || apps_use_light_value == "0x1";
+}
+
+}  // namespace theme
 
 void print_help_and_exit() {
     std::cout << help_text();

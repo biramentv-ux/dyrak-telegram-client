@@ -60,4 +60,37 @@ void print_progress(int percent, const std::string& label = "");
 // Print help and exit.
 void print_help_and_exit();
 
+// P10: theme support — dark/light mode and custom color schemes.
+namespace theme {
+
+// Built-in themes: name -> ANSI escape sequence for the primary foreground.
+// Dark theme brightens accents for dark backgrounds; light theme uses darker
+// accents for light backgrounds. Both keep the same semantic mapping.
+struct Palette {
+    std::string accent;    // informational/interactive text
+    std::string success;   // positive outcomes
+    std::string warning;   // caution
+    std::string error;     // problems
+    std::string dim;       // secondary text
+};
+
+// Return the palette for a named theme ("dark" or "light"); unknown names
+// fall back to dark. Pure lookup, no I/O.
+Palette palette_for(const std::string& theme_name);
+
+// Apply theme colours to the print helpers for this process. Pure state
+// change: the caller decides when and where to call it. Returns true when
+// the theme name was recognised.
+bool set_active_theme(const std::string& theme_name);
+
+// Currently active theme name ("dark" until changed).
+const std::string& active_theme_name();
+
+// System detection heuristic: Windows apps commonly store the preferred
+// mode under HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize
+// "AppsUseLightTheme" (1 = light). Pure string parse for testability.
+bool system_prefers_light(const std::string& apps_use_light_value);
+
+}  // namespace theme
+
 }  // namespace tc
