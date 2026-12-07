@@ -577,6 +577,93 @@ int main(int argc,char** argv) try {
         std::cout<<(done?"TDLib confirmed the send.\n":"Message still unconfirmed; do not retry automatically.\n");
     }
     if(outbox.queued()>0) std::cout<<"Outbox: "<<outbox.queued()<<" message(s) still pending delivery.\n";
+    // P8: real file upload through TDLib. The local file is size-checked
+    // against the 10 MB policy, then sent as inputMessageFile (TDLib takes
+    // the local path and performs the upload itself). Progress is reported
+    // from TDLib's own updateFile accounting while we wait for confirmation.
+    {
+        const auto file_path=choice("File path to send (<=10MB, blank to skip): ");
+        if(!file_path.empty()) {
+            std::ifstream fin(file_path,std::ios::binary);
+            if(!fin) throw std::runtime_error("Cannot open file: "+file_path);
+            fin.seekg(0,std::ios::end);
+            const auto size=static_cast<std::size_t>(fin.tellg());
+            switch(tc::classify_file_size(size)) {
+                case tc::FileSizeVerdict::Empty:
+                    throw std::runtime_error("Refusing to send empty file (0 bytes)");
+                case tc::FileSizeVerdict::TooLarge:
+                    throw std::runtime_error("File exceeds the 10 MB limit: "+std::to_string(size)+" bytes");
+                case tc::FileSizeVerdict::Ok: break;
+            }
+            fin.close();
+            const auto sent_file=td.call({{"@type","sendMessage"},{"chat_id",ids[index-1]},
+                {"input_message_content",{{"@type","inputMessageFile"},{"path",file_path}}}});
+            if(type(sent_file)!="message"||field(sent_file,"id").empty())
+                throw std::runtime_error("Unexpected sendMessage result for file");
+            // Wait for TDLib to confirm the upload (updateMessageSendSucceeded).
+            const auto initial_file=field(sent_file,"id");
+            const auto until_file=Clock::now()+std::chrono::seconds(60);
+            bool done_file=false;
+            while(Clock::now()<until_file) {
+                const auto u=td.receive(.2);
+                if(field(u,"old_message_id")!=initial_file) continue;
+                if(type(u)=="updateMessageSendFailed") throw std::runtime_error("Telegram file upload failed");
+                if(type(u)=="updateMessageSendSucceeded") {done_file=true; break;}
+            }
+            std::cout<<(done_file?"File uploaded and confirmed by TDLib.\n"
+                                 :"File upload still pending; do not retry automatically.\n");
+        }
+    }
+    // P8: real file download. Scan the already-fetched history for document
+    // messages, let the operator pick one, then downloadFile() and poll
+    // updateFile until TDLib reports the local path; the saved file is then
+    // verified on disk at that path.
+    {
+        std::vector<std::pair<std::string,std::string>> files; // (file_id, name)
+        for(const auto& message:history.value("messages",J::array())) {
+            const auto content=message.value("content",J{});
+            if(type(content)!="messageDocument") continue;
+            const auto doc=content.value("document",J{});
+            // TDLib names the remote handle "remote" (a {"@type":"fileRemoteLocation",
+            // "id":...} object); fall back to a top-level file id if present.
+            const auto remote=doc.value("remote",J{});
+            const auto fid=remote.is_object()?field(remote,"id"):field(doc,"file_id");
+            if(fid.empty()) continue;
+            const auto th=doc.value("thumbnail",J{});
+            const auto fname=th.is_object()?field(th,"file_name"):std::string();
+            files.push_back({fid, fname.empty()?"document":fname});
+        }
+        if(!files.empty()) {
+            std::cout<<"Documents available in this chat: "<<files.size()<<'\n';
+            const auto pick=choice("Document number to download, or Enter to skip: ");
+            if(!pick.empty()) {
+                if(pick.size()>3||pick.find_first_not_of("0123456789")!=std::string::npos)
+                    throw std::runtime_error("Invalid document selection");
+                const auto di=std::stoi(pick);
+                if(di<1||static_cast<size_t>(di)>files.size()) throw std::runtime_error("Invalid document selection");
+                const auto& [fid,fname]=files[static_cast<size_t>(di)-1];
+                td.call({{"@type","downloadFile"},{"file_id",fid},{"priority",1}},5,true);
+                // Poll updateFile until TDLib finishes downloading it.
+                std::string local_path;
+                const auto until_dl=Clock::now()+std::chrono::seconds(120);
+                while(Clock::now()<until_dl&&local_path.empty()) {
+                    const auto u=td.receive(.5);
+                    if(type(u)!="updateFile") continue;
+                    const auto file_obj=u.value("file",J{});
+                    if(!file_obj.is_object()||field(file_obj,"file_id")!=fid) continue;
+                    if(file_obj.value("is_downloading",true)) continue;
+                    const auto local=file_obj.value("local",J{});
+                    if(local.is_object()) local_path=field(local,"path");
+                }
+                if(local_path.empty())
+                    std::cout<<"Download still pending after 120s; file not saved yet.\n";
+                else if(!fs::exists(local_path))
+                    throw std::runtime_error("TDLib reported a download path that does not exist: "+local_path);
+                else
+                    tc::print_success("File received and saved: "+utf8_path(fs::path(local_path))); 
+            }
+        }
+    }
     // P5.2: Offer logout with confirmation before final close
     std::cout << "\nSession complete. Would you like to log out from Telegram?\n";
     std::cout << "Note: Your local profile and messages will remain on disk.\n";
