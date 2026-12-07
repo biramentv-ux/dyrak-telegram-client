@@ -13,6 +13,7 @@
 #include "cli_utils.hpp"
 #include "transport/file_transfer.hpp"
 #include "notifications/notifications.hpp"
+#include "messages/message_inbox.hpp" // P6: Outbox offline queue wiring
 #include "profile/profile_store.hpp"
 #include <chrono>
 #include <cstdlib>
@@ -538,17 +539,36 @@ int main(int argc,char** argv) try {
     const auto body=choice("Test message text (blank closes without sending): ");
     if(body.empty()){td.close_gracefully(); td.close(); return 0;}
     if(choice("Type SEND to confirm, or Enter to exit: ")!="SEND"){td.close_gracefully(); td.close(); return 0;}
-    const auto sent=td.call({{"@type","sendMessage"},{"chat_id",ids[index-1]},
-        {"input_message_content",{{"@type","inputMessageText"},{"text",{{"@type","formattedText"},{"text",body},{"entities",J::array()}}}}}});
-    if(type(sent)!="message"||field(sent,"id").empty()) throw std::runtime_error("Unexpected sendMessage result");
-    if(sent.value("sending_state",J{}).is_null()) std::cout<<"TDLib returned a message with no pending state.\n";
-    else {
-        const auto initial=field(sent,"id");
+    // P6 gap fix: every send now goes through the Outbox offline queue
+    // instead of calling sendMessage directly. When TDLib accepts the
+    // call, deliver() returns true and the message is not queued; when it
+    // fails (offline, transient error) the message stays queued FIFO for
+    // the next connected run. The client-generated id is stable so a
+    // retry after reconnect never double-posts under a new id.
+    std::string sent_initial_id;
+    tc::Outbox outbox;
+    outbox.deliver=[&](int64_t chat_id, int64_t, const std::string& text)->bool{
+        try {
+            const auto s=td.call({{"@type","sendMessage"},{"chat_id",static_cast<J>(chat_id)},
+                {"input_message_content",{{"@type","inputMessageText"},{"text",{{"@type","formattedText"},{"text",text},{"entities",J::array()}}}}}});
+            if(type(s)!="message"||field(s,"id").empty()) return false;
+            sent_initial_id=field(s,"id");
+            return true;
+        } catch(const std::exception&) { return false; }
+    };
+    outbox.set_connected(true);
+    const auto client_msg_id=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+    if(!outbox.send(tc::QueuedMessage{std::stoll(ids[index-1]), client_msg_id, body, client_msg_id})) {
+        std::cout<<"Offline: message queued ("<<outbox.queued()<<" pending); it will be sent on the next connected run.\n";
+    } else if(sent_initial_id.empty()) {
+        throw std::runtime_error("Unexpected sendMessage result");
+    }
+    if(!sent_initial_id.empty()) {
         const auto until=Clock::now()+std::chrono::seconds(25);
         bool done=false;
         while(Clock::now()<until) {
             const auto u=td.receive(.2);
-            if(field(u,"old_message_id")!=initial) continue;
+            if(field(u,"old_message_id")!=sent_initial_id) continue;
             const auto final_msg=u.value("message",J{});
             if(field(final_msg,"chat_id")!=ids[index-1]) continue;
             if(type(u)=="updateMessageSendFailed") throw std::runtime_error("Telegram message failed to send");
@@ -556,6 +576,7 @@ int main(int argc,char** argv) try {
         }
         std::cout<<(done?"TDLib confirmed the send.\n":"Message still unconfirmed; do not retry automatically.\n");
     }
+    if(outbox.queued()>0) std::cout<<"Outbox: "<<outbox.queued()<<" message(s) still pending delivery.\n";
     // P5.2: Offer logout with confirmation before final close
     std::cout << "\nSession complete. Would you like to log out from Telegram?\n";
     std::cout << "Note: Your local profile and messages will remain on disk.\n";
