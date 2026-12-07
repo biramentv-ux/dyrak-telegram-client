@@ -222,3 +222,9 @@ add_executable(tc_paid_content_unlock_tests paid_content_unlock_test.cpp)
 target_include_directories(tc_paid_content_unlock_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_paid_content_unlock_tests PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_paid_content_unlock_tests COMMAND tc_paid_content_unlock_tests)
+
+# P14: startup & hot-path performance gate (crypto + cache churn budget).
+add_executable(tc_performance_test performance_test.cpp)
+target_include_directories(tc_performance_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_performance_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_performance_test COMMAND tc_performance_test)
