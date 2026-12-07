@@ -131,6 +131,13 @@ target_include_directories(tc_transport_handle_test PRIVATE ${CMAKE_SOURCE_DIR}/
 target_link_libraries(tc_transport_handle_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_transport_handle_test COMMAND tc_transport_handle_test)
 
+# P9: Notification policy — DND mode, deferred queue with cap, preferences.
+# Offline only, no Win32 toast, no sound.
+add_executable(tc_notifications_test notifications_test.cpp)
+target_include_directories(tc_notifications_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_notifications_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_notifications_test COMMAND tc_notifications_test)
+
 # P8: File transfer policy — size limit (10 MB), chunk accounting, progress
 # percentages, safe destination-path resolution. Offline only, no network.
 add_executable(tc_file_transfer_test file_transfer_test.cpp)

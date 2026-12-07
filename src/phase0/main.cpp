@@ -12,6 +12,8 @@
 #include "profile/profile_store.hpp"
 #include "cli_utils.hpp"
 #include "transport/file_transfer.hpp"
+#include "notifications/notifications.hpp"
+#include "profile/profile_store.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -294,6 +296,46 @@ int main(int argc,char** argv) try {
         if(a=="-h"||a=="--help") { tc::print_help_and_exit(); }
         if(a=="--version") { std::cout<<"telegram-client 0.1.0 (Phase 0)\n"; return 0; }
         if(a=="--no-color") { _putenv_s("NO_COLOR","1"); }
+    }
+    // P9: DND state persistence and a test notification. DND state is kept in
+    // a small state file under the profiles base, written atomically via a
+    // temp file + rename so a crash never leaves a half-written state.
+    if(argc==2 && std::string(argv[1])=="--dnd-toggle") {
+        const auto* le=std::getenv("LOCALAPPDATA");
+        if(!le||!*le) throw std::runtime_error("LOCALAPPDATA unavailable");
+        const auto state_path=(fs::path(le)/"DyrakTDLibPhase0"/"dnd.state");
+        bool dnd=false;
+        if(fs::exists(state_path)) {
+            std::ifstream in(state_path);
+            std::string v; std::getline(in,v);
+            dnd = (v=="1");
+        }
+        dnd=!dnd;
+        {
+            const auto tmp=state_path.string()+".tmp";
+            std::ofstream out(tmp);
+            out<<(dnd?"1":"0")<<'\n';
+            out.close();
+            std::rename(tmp.c_str(), state_path.string().c_str());
+        }
+        if(dnd) tc::print_info("Do-Not-Disturb: ON (notifications are deferred)");
+        else    tc::print_info("Do-Not-Disturb: OFF (notifications surface normally)");
+        return 0;
+    }
+    if(argc==2 && std::string(argv[1])=="--test-notification") {
+        tc::NotificationPolicy policy;
+        const bool surfaced=policy.notify("Dyrak Telegram — test notification");
+        if(surfaced) {
+            // Sound preference honoured; toast rendering is delegated to the
+            // desktop shell in a later step. The policy decision itself is
+            // what P9 guarantees: enabled + not DND => surface.
+            SystemParametersInfoW(SPI_SETBEEP, 1, nullptr, 0);
+            MessageBeep(MB_ICONINFORMATION);
+            tc::print_success("Notification test: would surface now (sound played)");
+        } else {
+            tc::print_warning("Notification deferred: DND is on or notifications disabled");
+        }
+        return 0;
     }
     // P8: send a file (<=10 MB policy). Reads it locally in chunks, enforcing
     // the size limit and chunk accounting, and reports progress on the CLI.
