@@ -42,7 +42,8 @@ struct PluginManifest {
     int64_t min_client_version = 0;  // semver-as-int
     std::set<Capability> capabilities;
     uint64_t max_size_bytes = 0;
-    std::string signature;  // P11: empty => unsigned => refused at load
+    std::string signature;          // P12: base64(Ed25519 sig); empty => unsigned => refused at load
+    std::string signing_pubkey_id;  // P12: id of the trusted pubkey that must verify `signature`
 };
 
 // A registered plugin instance.

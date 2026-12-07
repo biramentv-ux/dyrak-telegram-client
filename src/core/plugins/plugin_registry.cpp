@@ -10,6 +10,26 @@ PluginRegistry::~PluginRegistry() = default;
 
 std::unique_ptr<Plugin> PluginRegistry::register_plugin(PluginManifest manifest,
                                                         const std::string&) {
+    // P12 gate 1: revocation is checked FIRST — a revoked id or author never
+    // loads, even with a valid signature.
+    if (revocation_.is_revoked(manifest.id, manifest.author)) {
+        // Deactivate any existing profile activations of this plugin.
+        for (auto it = active_.begin(); it != active_.end();) {
+            if (it->second == manifest.id) it = active_.erase(it); else ++it;
+        }
+        throw std::invalid_argument(
+            manifest.id.empty() || revocation_.is_revoked("", manifest.author)
+                ? "revoked author: " + manifest.author
+                : "revoked plugin id: " + manifest.id);
+    }
+    // P12 gate 2: the manifest MUST be signed. Empty signature => refused.
+    if (manifest.signature.empty())
+        throw std::invalid_argument("unsigned manifest refused: " + manifest.id);
+    // P12 gate 3: the signature must verify against a trusted signer pubkey.
+    if (!trust_.contains(manifest.signing_pubkey_id))
+        throw std::invalid_argument("untrusted signer key id: " + manifest.signing_pubkey_id);
+    if (!verify_plugin_signature(manifest, trust_.key_for(manifest.signing_pubkey_id)))
+        throw std::invalid_argument("invalid signature: " + manifest.id);
     // check_manifest enforces id length + no dangerous capabilities (global gate).
     RejectReason r = check_manifest(manifest);
     if (r.kind != RejectReason::NotReviewed)
@@ -17,6 +37,44 @@ std::unique_ptr<Plugin> PluginRegistry::register_plugin(PluginManifest manifest,
     auto plugin = std::make_unique<Plugin>(std::move(manifest));
     plugins_.push_back(std::move(plugin));
     return std::make_unique<Plugin>(*plugins_.back());
+}
+
+bool PluginRegistry::add_trusted_signer(const std::string& key_id,
+                                        const std::string& public_key_pem) {
+    return trust_.add(key_id, public_key_pem);
+}
+
+bool PluginRegistry::is_trusted_signer(const std::string& key_id) const {
+    return trust_.contains(key_id);
+}
+
+void PluginRegistry::revoke_id(const std::string& plugin_id) {
+    revocation_.revoke_id(plugin_id);
+    revoke(plugin_id);  // legacy path: also deactivates profile activations
+}
+
+void PluginRegistry::revoke_author(const std::string& author) {
+    revocation_.revoke_author(author);
+    revoked_authors_.insert(author);
+    // Deactivate every registered plugin by that author.
+    std::vector<std::string> to_remove;
+    for (const auto& p : plugins_)
+        if (p->manifest().author == author) to_remove.push_back(p->id());
+    for (const auto& id : to_remove) {
+        std::erase_if(plugins_, [&id](const std::unique_ptr<Plugin>& p) { return p->id() == id; });
+        for (auto it = active_.begin(); it != active_.end();) {
+            if (it->second == id) it = active_.erase(it); else ++it;
+        }
+        revoked_.insert(id);
+    }
+}
+
+bool PluginRegistry::is_id_revoked(const std::string& plugin_id) const {
+    return revoked_.count(plugin_id) > 0 || revocation_.is_revoked(plugin_id, "");
+}
+
+bool PluginRegistry::is_author_revoked(const std::string& author) const {
+    return revoked_authors_.count(author) > 0 || revocation_.is_revoked("", author);
 }
 
 std::unique_ptr<Plugin> PluginRegistry::install_for_profile(const std::string& profile_id,

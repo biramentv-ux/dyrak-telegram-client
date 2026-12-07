@@ -85,25 +85,59 @@ static void test_sync() {
 }
 
 // ---- plugin registry (security-critical) ----
-static void test_plugin_registry() {
-    tc::PluginRegistry reg;
+// P12: every manifest used here is signed with a throwaway key that is
+// registered as a trusted signer, exactly as the load path requires.
+static tc::SigningKeyPair g_test_key;
 
-    tc::PluginManifest safe{
-        .id = "my-inspector", .name = "Inspector", .version = "0.1.0", .author = "dev",
-        .capabilities = {tc::Cap_Inspector}, .max_size_bytes = 1024};
+static tc::PluginManifest signed_manifest(const std::string& id,
+                                          const std::set<tc::Capability>& caps,
+                                          uint64_t max_bytes = 1024) {
+    tc::PluginManifest m{.id = id, .name = id, .version = "0.1.0", .author = "dev",
+                         .capabilities = caps, .max_size_bytes = max_bytes};
+    m.signature = tc::sign_plugin_manifest(m, g_test_key.private_key_b64);
+    m.signing_pubkey_id = g_test_key.key_id;
+    return m;
+}
+
+static void test_plugin_registry() {
+    g_test_key = tc::generate_signing_keypair("test-key");
+    tc::PluginRegistry reg;
+    CHECK(reg.add_trusted_signer(g_test_key.key_id, g_test_key.public_key_b64));
+    CHECK(reg.is_trusted_signer(g_test_key.key_id));
+
+    tc::PluginManifest safe = signed_manifest("my-inspector", {tc::Cap_Inspector});
     auto p = reg.register_plugin(safe, "sig");
     CHECK(p != nullptr);
 
-    // Dangerous cap at registration -> rejected
-    tc::PluginManifest bad{.id="evil", .name="Evil", .version="0.1.0", .author="x",
-        .capabilities={tc::Cap_Send}, .max_size_bytes=1024};
+    // Unsigned manifest (empty signature) -> refused (P12 acceptance)
+    tc::PluginManifest unsigned_m = signed_manifest("unsigned-plugin", {tc::Cap_Inspector});
+    unsigned_m.signature.clear();
     bool threw = false;
+    try { reg.register_plugin(unsigned_m, "sig"); } catch (...) { threw = true; }
+    CHECK(threw);
+
+    // Tampered manifest (signature no longer matches) -> refused
+    tc::PluginManifest tampered = signed_manifest("tampered-plugin", {tc::Cap_Inspector});
+    tampered.version = "9.9.9";  // payload changed after signing
+    threw = false;
+    try { reg.register_plugin(tampered, "sig"); } catch (...) { threw = true; }
+    CHECK(threw);
+
+    // Untrusted signer key id -> refused
+    tc::PluginManifest untrusted = signed_manifest("untrusted-plugin", {tc::Cap_Inspector});
+    untrusted.signing_pubkey_id = "no-such-key";
+    threw = false;
+    try { reg.register_plugin(untrusted, "sig"); } catch (...) { threw = true; }
+    CHECK(threw);
+
+    // Dangerous cap at registration -> rejected
+    tc::PluginManifest bad = signed_manifest("evil", {tc::Cap_Send});
+    threw = false;
     try { reg.register_plugin(bad, "sig"); } catch (...) { threw = true; }
     CHECK(threw);
 
     // Oversized manifest -> rejected
-    tc::PluginManifest big{.id="big", .name="Big", .version="0.1.0", .author="x",
-        .capabilities={}, .max_size_bytes = 600 * 1024};
+    tc::PluginManifest big = signed_manifest("big", {}, 600 * 1024);
     threw = false;
     try { reg.register_plugin(big, "sig"); } catch (...) { threw = true; }
     CHECK(threw);
@@ -116,8 +150,7 @@ static void test_plugin_registry() {
     CHECK(!reg.is_active("my-inspector", "profile:2"));
 
     // A profile that grants Cap_Send can install a benign (text) plugin
-    tc::PluginManifest benign{.id="formatter", .name="Formatter", .version="0.1.0", .author="x",
-        .capabilities={tc::Cap_TextTransform}, .max_size_bytes=1024};
+    tc::PluginManifest benign = signed_manifest("formatter", {tc::Cap_TextTransform});
     CHECK(reg.register_plugin(benign, "sig") != nullptr);
     CHECK(reg.install_for_profile("profile:1", "formatter", {tc::Cap_Send, tc::Cap_TextTransform}) != nullptr);
 
@@ -126,8 +159,24 @@ static void test_plugin_registry() {
     CHECK(q.execution_permitted == false);
     CHECK(q.status == "inspection_only");
 
-    // Revocation
-    reg.revoke("my-inspector");
+    // Revocation by id: plugin no longer loads, activations removed
+    reg.revoke_id("my-inspector");
+    CHECK(reg.is_id_revoked("my-inspector"));
+    threw = false;
+    try { reg.register_plugin(signed_manifest("my-inspector", {tc::Cap_Inspector}), "sig"); }
+    catch (...) { threw = true; }
+    CHECK(threw);
+    CHECK(!reg.is_active("my-inspector", "profile:1"));
+
+    // Revocation by author: every plugin of that author is refused
+    tc::PluginManifest evil_author_m = signed_manifest("author-plugin", {tc::Cap_Inspector});
+    evil_author_m.author = "bad-actor";
+    evil_author_m.signature = tc::sign_plugin_manifest(evil_author_m, g_test_key.private_key_b64);
+    reg.revoke_author("bad-actor");
+    CHECK(reg.is_author_revoked("bad-actor"));
+    threw = false;
+    try { reg.register_plugin(evil_author_m, "sig"); } catch (...) { threw = true; }
+    CHECK(threw);
 }
 
 // ---- P11: plugin capability names + signature field ----

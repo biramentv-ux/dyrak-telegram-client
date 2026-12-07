@@ -153,3 +153,11 @@ target_include_directories(tc_cli_utils_test PRIVATE ${CMAKE_SOURCE_DIR}/src/pha
 target_sources(tc_cli_utils_test PRIVATE ${CMAKE_SOURCE_DIR}/src/phase0/cli_utils.cpp)
 add_test(NAME tc_cli_utils_test COMMAND tc_cli_utils_test)
 set_tests_properties(tc_cli_utils_test PROPERTIES ENVIRONMENT "NO_COLOR=1")
+
+# P12: Plugin signing regression — unsigned refused, tampered refused,
+# untrusted key refused, revoked id/author never load, valid signature
+# accepted, private-key hygiene (forget). Offline only; no network, no TDLib.
+add_executable(tc_plugin_signing_test plugin_signing_test.cpp)
+target_include_directories(tc_plugin_signing_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_plugin_signing_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_plugin_signing_test COMMAND tc_plugin_signing_test)

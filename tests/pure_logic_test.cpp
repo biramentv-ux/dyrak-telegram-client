@@ -43,22 +43,48 @@ static void test_sync() {
     CHECK(d.kind == tc::SyncDecision::Reject);
 }
 
+// P12: manifests must be signed by a trusted key before registration.
+static tc::SigningKeyPair g_test_key;
+
+static tc::PluginManifest signed_manifest(const std::string& id,
+                                          const std::set<tc::Capability>& caps,
+                                          uint64_t max_bytes = 1024) {
+    tc::PluginManifest m{.id = id, .name = id, .version = "0.1.0", .author = "dev",
+                         .capabilities = caps, .max_size_bytes = max_bytes};
+    m.signature = tc::sign_plugin_manifest(m, g_test_key.private_key_b64);
+    m.signing_pubkey_id = g_test_key.key_id;
+    return m;
+}
+
 static void test_plugin_registry() {
+    g_test_key = tc::generate_signing_keypair("test-key");
     tc::PluginRegistry reg;
-    tc::PluginManifest safe{
-        .id = "my-inspector", .name = "Inspector", .version = "0.1.0", .author = "dev",
-        .capabilities = {tc::Cap_Inspector}, .max_size_bytes = 1024};
+    CHECK(reg.add_trusted_signer(g_test_key.key_id, g_test_key.public_key_b64));
+
+    tc::PluginManifest safe = signed_manifest("my-inspector", {tc::Cap_Inspector});
     auto p = reg.register_plugin(safe, "sig");
     CHECK(p != nullptr);
 
-    tc::PluginManifest bad{.id="evil", .name="Evil", .version="0.1.0", .author="x",
-        .capabilities={tc::Cap_Send}, .max_size_bytes=1024};
+    // Unsigned manifest -> refused (P12 acceptance)
+    tc::PluginManifest unsigned_m = signed_manifest("unsigned-plugin", {tc::Cap_Inspector});
+    unsigned_m.signature.clear();
     bool threw = false;
+    try { reg.register_plugin(unsigned_m, "sig"); } catch (...) { threw = true; }
+    CHECK(threw);
+
+    // Tampered manifest -> refused
+    tc::PluginManifest tampered = signed_manifest("tampered-plugin", {tc::Cap_Inspector});
+    tampered.version = "9.9.9";
+    threw = false;
+    try { reg.register_plugin(tampered, "sig"); } catch (...) { threw = true; }
+    CHECK(threw);
+
+    tc::PluginManifest bad = signed_manifest("evil", {tc::Cap_Send});
+    threw = false;
     try { reg.register_plugin(bad, "sig"); } catch (...) { threw = true; }
     CHECK(threw);
 
-    tc::PluginManifest big{.id="big", .name="Big", .version="0.1.0", .author="x",
-        .capabilities={}, .max_size_bytes = 600 * 1024};
+    tc::PluginManifest big = signed_manifest("big", {}, 600 * 1024);
     threw = false;
     try { reg.register_plugin(big, "sig"); } catch (...) { threw = true; }
     CHECK(threw);
@@ -67,15 +93,31 @@ static void test_plugin_registry() {
     CHECK(reg.is_active("my-inspector", "profile:1"));
     CHECK(!reg.is_active("my-inspector", "profile:2"));
 
-    tc::PluginManifest benign{.id="formatter", .name="Formatter", .version="0.1.0", .author="x",
-        .capabilities={tc::Cap_TextTransform}, .max_size_bytes=1024};
+    tc::PluginManifest benign = signed_manifest("formatter", {tc::Cap_TextTransform});
     CHECK(reg.register_plugin(benign, "sig") != nullptr);
     CHECK(reg.install_for_profile("profile:1", "formatter", {tc::Cap_Send, tc::Cap_TextTransform}) != nullptr);
 
     auto q = reg.quarantine("unknown-x", 12345, 2048);
     CHECK(q.execution_permitted == false);
     CHECK(q.status == "inspection_only");
-    reg.revoke("my-inspector");
+
+    // Revoked id never loads; author revocation deactivates its plugins.
+    reg.revoke_id("my-inspector");
+    CHECK(reg.is_id_revoked("my-inspector"));
+    threw = false;
+    try { reg.register_plugin(signed_manifest("my-inspector", {tc::Cap_Inspector}), "sig"); }
+    catch (...) { threw = true; }
+    CHECK(threw);
+    CHECK(!reg.is_active("my-inspector", "profile:1"));
+
+    tc::PluginManifest evil_author_m = signed_manifest("author-plugin", {tc::Cap_Inspector});
+    evil_author_m.author = "bad-actor";
+    evil_author_m.signature = tc::sign_plugin_manifest(evil_author_m, g_test_key.private_key_b64);
+    reg.revoke_author("bad-actor");
+    CHECK(reg.is_author_revoked("bad-actor"));
+    threw = false;
+    try { reg.register_plugin(evil_author_m, "sig"); } catch (...) { threw = true; }
+    CHECK(threw);
 }
 
 int main() {
