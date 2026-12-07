@@ -58,6 +58,18 @@ target_include_directories(tc_secret_lifetime_test PRIVATE ${CMAKE_SOURCE_DIR}/s
 target_link_libraries(tc_secret_lifetime_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_secret_lifetime_test COMMAND tc_secret_lifetime_test)
 
+# P5.3: payload/JSON copy lifetime regression (mirrors src/phase0/main.cpp sender).
+add_executable(tc_payload_secret_lifetime_test payload_secret_lifetime_test.cpp)
+target_include_directories(tc_payload_secret_lifetime_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_payload_secret_lifetime_test PRIVATE tc_core OpenSSL::Crypto nlohmann_json::nlohmann_json)
+add_test(NAME tc_payload_secret_lifetime_test COMMAND tc_payload_secret_lifetime_test)
+
+# P5.3: non-secret buffers audit — pins that @extra id, paths and api_id need no wipe.
+add_executable(tc_nonsecret_buffer_lifetime_test nonsecret_buffer_lifetime_test.cpp)
+target_include_directories(tc_nonsecret_buffer_lifetime_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_nonsecret_buffer_lifetime_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_nonsecret_buffer_lifetime_test COMMAND tc_nonsecret_buffer_lifetime_test)
+
 # Offline P5 session-lifecycle regression: profile inspection states,
 # refuse-overwrite rules, salt round-trip and openability policy. Temp dirs
 # only, no network, no tdjson.
