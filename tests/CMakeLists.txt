@@ -228,3 +228,12 @@ add_executable(tc_performance_test performance_test.cpp)
 target_include_directories(tc_performance_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_performance_test PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_performance_test COMMAND tc_performance_test)
+
+# P15: offline security audit + coverage policy gate (ADR-0002).
+add_executable(tc_source_audit_test source_audit_test.cpp)
+target_include_directories(tc_source_audit_test PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_compile_definitions(tc_source_audit_test PRIVATE
+    AUDIT_SRC_DIR="${CMAKE_SOURCE_DIR}/src"
+    AUDIT_TEST_DIR="${CMAKE_SOURCE_DIR}/tests")
+target_link_libraries(tc_source_audit_test PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_source_audit_test COMMAND tc_source_audit_test)
