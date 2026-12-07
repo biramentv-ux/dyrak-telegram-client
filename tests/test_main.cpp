@@ -130,6 +130,30 @@ static void test_plugin_registry() {
     reg.revoke("my-inspector");
 }
 
+// ---- P11: plugin capability names + signature field ----
+static void test_plugin_capability_names() {
+    // Name round-trips for every declared capability.
+    const tc::Capability all[] = {tc::Cap_None, tc::Cap_TextTransform, tc::Cap_Inspector,
+                                  tc::Cap_Send, tc::Cap_Background, tc::Cap_NativeFfi};
+    for (auto cap : all) {
+        tc::Capability parsed = tc::Cap_All;
+        CHECK(tc::capability_from_name(tc::capability_name(cap), parsed));
+        CHECK(parsed == cap);
+    }
+    // Unknown names are rejected, not silently ignored.
+    tc::Capability parsed;
+    CHECK(!tc::capability_from_name("text_transform", parsed));  // wrong separator
+    CHECK(!tc::capability_from_name("sendmessage", parsed));     // camelCase
+    CHECK(!tc::capability_from_name("", parsed));                // empty
+    // Manifest carries an explicit signature field (empty => unsigned).
+    tc::PluginManifest m{.id="signed", .name="Signed", .version="0.1.0", .author="dev",
+        .capabilities={tc::Cap_Inspector}, .max_size_bytes=1024, .signature="abc123"};
+    CHECK(m.signature == "abc123");
+    tc::PluginManifest unsigned_m{.id="unsigned", .name="U", .version="0.1.0", .author="x",
+        .capabilities={tc::Cap_Inspector}, .max_size_bytes=1024};
+    CHECK(unsigned_m.signature.empty());
+}
+
 // ---- transport factory ----
 static void test_transport_factory() {
     auto td = tc::TransportFactory(tc::TransportKind::TdLib).create();
@@ -156,6 +180,7 @@ int main() {
     test_cache();
     test_sync();
     test_plugin_registry();
+    test_plugin_capability_names();
     test_transport_factory();
 
     std::printf("\n%d checks, %d failures\n", g_checks, g_failures);

@@ -23,7 +23,16 @@ enum Capability {
     Cap_All = Cap_TextTransform | Cap_Inspector
 };
 
+// Human-readable capability names (strict kebab-case, SDK-001).
+const char* capability_name(Capability cap);
+
+// Parse a capability name back to its enum value. Returns false for unknown
+// names, so manifests with typos are rejected rather than silently ignored.
+bool capability_from_name(const std::string& name, Capability& out);
+
 // The plugin manifest (data-only templates, schema v1).
+// P11: signature field for the signing infrastructure (P12).
+// Empty signature => unsigned => refused at load unless explicitly waived.
 struct PluginManifest {
     std::string id;                  // kebab-case 3..64
     std::string name;                // printable <=128
@@ -33,6 +42,7 @@ struct PluginManifest {
     int64_t min_client_version = 0;  // semver-as-int
     std::set<Capability> capabilities;
     uint64_t max_size_bytes = 0;
+    std::string signature;  // P11: empty => unsigned => refused at load
 };
 
 // A registered plugin instance.
