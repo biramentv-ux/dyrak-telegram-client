@@ -19,6 +19,7 @@
 | T9 | P17 | Beta release: version bump 0.1.0-beta, packaged binary, release checklist, changelog | packaging/, RELEASE_NOTES.md | Tag v0.1.0-beta съществува; binary минава --probe | 60 мин | DONE | 015ab8e |
 | T10 | P18 | Production release: финален build, release notes v0.1.0, sign артефакти | packaging/, RELEASE_NOTES.md | Tag v0.1.0; notes пълни; audit PASS | 60 мин | DONE | 7c60ab7 |
 | T11 | Debt | Поднови PROJECT_ROADMAP.md (остарял: казва „Последен: P5.5") + commit-ни LAST_COMPLETED.txt | PROJECT_ROADMAP.md, LAST_COMPLETED.txt | Документите съответстват на реалността | 60 мин | DONE | e82e07a |
+| T14 | P15 | Coverage debt: покачване на покритието над 80% | tests/*.cpp, docs/coverage-report-T14.md | Измерено покритие >=80%; всички тестове минават | 60 мин | DONE | 5cb20b9 |
 | T12 | CI | GitHub Actions CI workflow: build + ctest на push/PR | .github/workflows/ci.yml | CI минава green за основния branch | 60 мин | DONE | c70cf80 |
 
 ---

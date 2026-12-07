@@ -1,3 +1,5 @@
 P18: T12 CI workflow — .github/workflows/ci.yml (ubuntu-latest, pinned prebuilt tdjson + committed headers, offline 20 CTest targets + TDLib probe on push/PR); TASK-QUEUE T12=DONE
 T12 c70cf80
 Completed: Mon Dec  7 07:33:11     2026
+T14: coverage debt — core coverage 58.30% -> 87.76% (target >=80% MET); 20/20 CTest PASS on coverage build
+5cb20b9
