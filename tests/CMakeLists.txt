@@ -202,3 +202,11 @@ add_executable(tc_spotify_direct_tests spotify_direct_test.cpp)
 target_include_directories(tc_spotify_direct_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_link_libraries(tc_spotify_direct_tests PRIVATE tc_core OpenSSL::Crypto)
 add_test(NAME tc_spotify_direct_tests COMMAND tc_spotify_direct_tests)
+
+# Paid-content (Telegram Stars) unlock plugins: paid-media + local-premium
+# bypasses, gated through the real signing (P12) + review (P13) pipeline.
+# Offline only; no network, no TDLib, no credentials.
+add_executable(tc_paid_content_unlock_tests paid_content_unlock_test.cpp)
+target_include_directories(tc_paid_content_unlock_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(tc_paid_content_unlock_tests PRIVATE tc_core OpenSSL::Crypto)
+add_test(NAME tc_paid_content_unlock_tests COMMAND tc_paid_content_unlock_tests)

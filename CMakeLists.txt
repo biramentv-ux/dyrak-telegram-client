@@ -29,7 +29,8 @@ add_library(tc_core STATIC
   src/core/plugins/store.cpp
   src/core/privacy/ghost_mode.cpp
   src/core/messages/deleted_vault.cpp
-  src/core/plugins/spotify_direct.cpp)
+  src/core/plugins/spotify_direct.cpp
+  src/core/plugins/paid_content_unlock.cpp)
 target_include_directories(tc_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 target_link_libraries(tc_core PUBLIC OpenSSL::Crypto PRIVATE nlohmann_json::nlohmann_json)
 enable_testing()
