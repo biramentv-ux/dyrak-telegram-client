@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: Build + CTest (offline suite + probe)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain + deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build cmake libssl-dev nlohmann-json3-dev zlib1g-dev ca-certificates curl tar
+
+      - name: Fetch TDLib (prebuilt tdjson + header)
+        run: |
+          # Prebuilt shared library (Linux x64, glibc) — pinned release tag
+          curl -fsSL -o libtdjson.so \
+            "https://github.com/AlexXanderGrib/prebuilt-tdlib/releases/download/0.1.8.71-f10611e/libtdjson-x64-glibc.so"
+          # Header td_json_client.h from TDLib source tag
+          curl -fsSL -o td-src.tar.gz "https://github.com/tdlib/td/archive/refs/tags/v1.8.68.tar.gz"
+          tar -xzf td-src.tar.gz td-1.8.68/td/telegram/td_json_client.h
+          mkdir -p "$HOME/tdlib-deps/include/td/telegram" "$HOME/tdlib-deps/lib"
+          cp td-1.8.68/td/telegram/td_json_client.h "$HOME/tdlib-deps/include/td/telegram/"
+          mv libtdjson.so "$HOME/tdlib-deps/lib/libtdjson.so"
+
+      - name: Configure (Release, Ninja)
+        run: |
+          cmake -S . -B build/ci -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPHASE0_TDLIB_INCLUDE_DIR="$HOME/tdlib-deps/include" \
+            -DPHASE0_TDLIB_JSON_LIBRARY="$HOME/tdlib-deps/lib/libtdjson.so"
+
+      - name: Build
+        run: cmake --build build/ci
+
+      - name: CTest (offline suite, 20 targets)
+        run: ctest --test-dir build/ci -R "^tc_" --output-on-failure -E tc_real_tdlib_probe
+
+      - name: TDLib probe
+        run: |
+          export LD_LIBRARY_PATH="$HOME/tdlib-deps/lib:$LD_LIBRARY_PATH"
+          ctest --test-dir build/ci -R tc_real_tdlib_probe --output-on-failure
