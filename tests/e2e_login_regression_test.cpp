@@ -44,8 +44,8 @@ static fs::path make_temp_profile(const std::string& name) {
 // pump) plus connection-state noise, exactly like the phase0 receive loop.
 class MockClient {
 public:
-    explicit MockClient(std::vector<std::string> advance_script)
-        : script_(std::move(advance_script)) {}
+    explicit MockClient(std::vector<std::string> advance_script, size_t drop_on_request = 0)
+        : script_(std::move(advance_script)), drop_on_request_(drop_on_request) {}
 
     // Mirrors phase0 Client::call() + changed_state() over the pump: the
     // request is recorded by type; the mock then emits the scripted advance
@@ -56,6 +56,17 @@ public:
         if (step_ >= script_.size()) return std::string{};  // script exhausted
         const std::string next = script_[step_++];
         pump_.push("updateConnectionState", "waiting-for-network");
+        const bool exercising_drop = seen_requests_.size() == drop_on_request_;
+        if (exercising_drop) {
+            CHECK(pump_.connection_waiting());
+            CHECK(pump_.pending().empty());
+            const auto [empty, premature] = pump_.next_state(from);
+            CHECK(!premature && empty.empty());
+            pump_.push("updateConnectionState", "online");
+            CHECK(!pump_.connection_waiting());
+            CHECK(pump_.pending().empty());
+            ++recoveries_;
+        }
         const bool first = pump_.push("updateAuthorizationState", next);
         CHECK(first);  // a fresh state must register as an event
         pump_.push("updateAuthorizationState", next);  // duplicate burst
@@ -65,9 +76,14 @@ public:
         // a timeout) and auth_step must stop it safely.
         auto [state, ok] = pump_.next_state(from);
         if (!ok) { refused_++; return std::string{}; }
+        if (exercising_drop) {
+            const auto [duplicate, advanced_again] = pump_.next_state(from);
+            CHECK(!advanced_again && duplicate.empty());
+        }
         return state;
     }
 
+    size_t recoveries() const { return recoveries_; }
     const std::vector<std::string>& seen_requests() const { return seen_requests_; }
     size_t advance_refusals() const { return refused_; }
     bool connection_waiting() const { return pump_.connection_waiting(); }
@@ -76,6 +92,8 @@ private:
     std::vector<std::string> script_;
     size_t step_ = 0;
     size_t refused_ = 0;
+    size_t drop_on_request_ = 0;
+    size_t recoveries_ = 0;
     tc::UpdatePump pump_;
     std::vector<std::string> seen_requests_;
 };
@@ -190,6 +208,21 @@ int main() {
         CHECK(threw);
         CHECK(td.advance_refusals() == 1);   // refused transition never adopted
         CHECK(what.find("unhandled response state") != std::string::npos);
+    }
+
+    // 6. P18: connection drops after the final mock request, before Ready.
+    // Recovery alone must not advance auth; the legitimate update does so once.
+    {
+        MockClient td({"authorizationStateWaitPhoneNumber",
+                       "authorizationStateWaitCode",
+                       "authorizationStateReady"}, 3);
+        CHECK(login_loop(td, AuthState::WaitTdlibParameters) == AuthState::Ready);
+        const std::vector<std::string> expected = {"setTdlibParameters",
+            "setAuthenticationPhoneNumber", "checkAuthenticationCode"};
+        CHECK(td.seen_requests() == expected);
+        CHECK(td.recoveries() == 1);
+        CHECK(td.advance_refusals() == 0);
+        CHECK(!td.connection_waiting());
     }
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

@@ -504,7 +504,10 @@ int main(int argc,char** argv) try {
     // creation happens inside login()/db_key().
     if(!td.session_open())
         throw std::runtime_error("TDLib session not open; refusing to bind profile");
-    tc::session_profile::validate_openable_for_transport(dir, td.policy_);
+    // A fresh profile gets its salt during db_key() after passphrase confirmation.
+    // Still validate existing profiles before entering login; never overwrite a damaged one.
+    if(tc::session_profile::inspect(dir)!="empty")
+        tc::session_profile::validate_openable_for_transport(dir, td.policy_);
     login(td,dir);
     const auto self=td.call({{"@type","getMe"}});
     if(type(self)!="user"||field(self,"id").empty()) throw std::runtime_error("getMe did not return a user");
