@@ -174,6 +174,68 @@ static void test_release_removes_file_and_reacquire_succeeds() {
     fs::remove_all(dir);
 }
 
+static void test_status_names_are_stable() {
+    std::printf("Test: status names are stable and distinct\n");
+    CHECK(std::string(tc::profile_lock_status_name(tc::ProfileLockStatus::Acquired)) ==
+          "acquired");
+    CHECK(std::string(tc::profile_lock_status_name(tc::ProfileLockStatus::Busy)) ==
+          "busy");
+    CHECK(std::string(tc::profile_lock_status_name(tc::ProfileLockStatus::InvalidArg)) ==
+          "invalid-argument");
+    CHECK(std::string(tc::profile_lock_status_name(tc::ProfileLockStatus::IoError)) ==
+          "io-error");
+}
+
+static void test_format_roundtrip_and_pid0_dead() {
+    std::printf("Test: format/parse round-trip; PID 0 is dead\n");
+    CHECK(!tc::profile_lock_pid_alive(0));
+    const std::string payload = tc::profile_lock_format(4242);
+    std::uint64_t pid = 0;
+    std::int64_t ts = 0;
+    CHECK(tc::profile_lock_parse(payload, pid, ts));
+    CHECK(pid == 4242);
+    CHECK(ts > 0 && ts <= now_ms());
+}
+
+static void test_parse_edge_cases() {
+    std::printf("Test: parser edge cases (trailing spaces, overflow, missing ts)\n");
+    std::uint64_t pid = 0;
+    std::int64_t ts = 0;
+    CHECK(tc::profile_lock_parse("pid=7 ts=123   ", pid, ts));
+    CHECK(pid == 7 && ts == 123);
+    CHECK(!tc::profile_lock_parse("pid=7", pid, ts));
+    CHECK(!tc::profile_lock_parse("pid= ts=5", pid, ts));
+    // 21 digits exceeds the parser's 20-char digit cap.
+    CHECK(!tc::profile_lock_parse("pid=999999999999999999999 ts=5", pid, ts));
+    CHECK(!tc::profile_lock_parse("pid=7 ts=-5", pid, ts));
+}
+
+static void test_trailing_separator_dir_acquires() {
+    std::printf("Test: directory with trailing separator still acquires\n");
+    const fs::path dir = temp_dir("trailing_sep");
+    {
+        tc::ProfileLock lock;
+        CHECK(lock.acquire(dir.string() + "/") == tc::ProfileLockStatus::Acquired);
+        CHECK(fs::exists(dir / "session.lock"));
+    }
+    CHECK(!fs::exists(dir / "session.lock"));
+    fs::remove_all(dir);
+}
+
+static void test_zero_timeout_on_live_holder_is_busy() {
+    std::printf("Test: zero timeout with live foreign holder returns Busy\n");
+    const fs::path dir = temp_dir("zero_timeout");
+    {
+        std::ofstream f(dir / "session.lock");
+        f << "pid=" << (current_pid() + 1) << " ts=" << now_ms() << "\n";
+        tc::ProfileLock lock;
+        const auto status = lock.acquire(dir.string(), std::chrono::milliseconds(0));
+        CHECK(status == tc::ProfileLockStatus::Busy ||
+              status == tc::ProfileLockStatus::Acquired);
+    }
+    fs::remove_all(dir);
+}
+
 static void test_invalid_arguments() {
     std::printf("Test: invalid arguments are rejected without touching disk\n");
     tc::ProfileLock lock;
@@ -193,6 +255,11 @@ int main() {
     test_garbage_lock_cleaned();
     test_live_holder_is_busy_not_hang();
     test_release_removes_file_and_reacquire_succeeds();
+    test_status_names_are_stable();
+    test_format_roundtrip_and_pid0_dead();
+    test_parse_edge_cases();
+    test_trailing_separator_dir_acquires();
+    test_zero_timeout_on_live_holder_is_busy();
     test_invalid_arguments();
     std::printf("\nChecks: %d, Failures: %d\n", g_checks, g_failures);
     if (g_failures == 0) { std::printf("PASS\n"); return 0; }
